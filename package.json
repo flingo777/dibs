@@ -1,0 +1,26 @@
+{
+  "name": "ticket_booking",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "test": "node --test",
+    "dev": "vite",
+    "build": "vite build --base=./"
+  },
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource/jetbrains-mono": "^6.0.0",
+    "@playwright/test": "^1.66.1",
+    "@supabase/supabase-js": "^2.121.0",
+    "jsqr": "^1.4.0",
+    "lucide": "^1.96.0",
+    "qrcode": "^1.5.4",
+    "vite": "^8.4.6"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "prettier": "^3.10.3"
+  },
+  "private": true
+}

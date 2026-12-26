@@ -1,0 +1,3 @@
+project_id = "ticket-booking"
+[functions.payment]
+verify_jwt = false
