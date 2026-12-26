@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>After Hours · Encore</title>
+    <script type="module" crossorigin src="./assets/index-1mqZJLmE.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-S9IP_oVQ.css">
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="logo" href="#"
+          ><svg
+            width="35"
+            height="34"
+            viewBox="0 0 35 34"
+            fill="none"
+            stroke="#ff6b5e"
+            stroke-linecap="round"
+            stroke-width="4"
+          >
+            <path d="M3 14v6m7-12v18M17 3v28m7-21v14m7-10v6" /></svg
+          >Encore</a
+        >
+        <nav>
+          <button class="active" id="event">Event</button
+          ><button id="ticket"><i data-lucide="ticket"></i>My ticket</button
+          ><button id="desk" hidden>Organizer</button>
+        </nav>
+        <button id="account" class="outline">
+          Sign in <i data-lucide="arrow-up-right"></i>
+        </button>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="hero">
+        <img
+          src="./poster.webp"
+          alt="Screen print of a singer on stage in front of a coral sun"
+        />
+        <article>
+          <small><b></b>Campus Fest 2027 &nbsp; / &nbsp; Headline show</small>
+          <h1>After Hours</h1>
+          <p>
+            An evening of live indie rock with The Wildcards, closing out our
+            annual college fest.
+          </p>
+          <div class="detail">
+            <i data-lucide="calendar-days"></i>Saturday, 20 February 2027
+          </div>
+          <div class="detail">
+            <i data-lucide="clock-3"></i>7:00 PM – 9:30 PM IST
+          </div>
+          <div class="detail">
+            <i data-lucide="map-pin"></i>Open Air Theatre, Main Campus
+          </div>
+          <div class="box">
+            <div class="row">
+              <strong>General admission</strong><span class="price">₹199</span>
+            </div>
+            <div class="row availability">
+              <span id="count">Checking seats…</span><span id="live"></span>
+            </div>
+            <div id="meter"></div>
+            <button id="book" class="primary">
+              Reserve a seat <i data-lucide="arrow-right"></i>
+            </button>
+            <div class="note">
+              <i data-lucide="timer"></i
+              ><span id="hint"
+                >Your seat is held for 5 minutes during payment</span
+              >
+            </div>
+          </div>
+        </article>
+      </section>
+      <section id="info">
+        <h2>Event information</h2>
+        <details>
+          <summary>Entry guidelines</summary>
+          Doors open at 6:30 PM. Bring your college ID and the QR code under My
+          ticket. Each ticket admits one person. Seating is unassigned.
+        </details>
+        <details>
+          <summary>Booking and payment</summary>
+          One seat per account. Pay ₹199 via Razorpay Test Mode within five
+          minutes. If payment is interrupted, return to My ticket to check the
+          status before retrying.
+        </details>
+      </section>
+    </main>
+    <dialog>
+      <button id="close" aria-label="Close"><i data-lucide="x"></i></button>
+      <div id="body"></div>
+      <p role="alert" id="error"></p>
+    </dialog>
+  </body>
+</html>
