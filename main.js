@@ -163,8 +163,8 @@ async function outcome(state) {
     "<h2>" +
       ({
         refund: "Refund requested",
-        pending: "Awaiting capture",
-        unpaid: "No captured payment",
+        pending: "Payment pending",
+        unpaid: "No successful payment",
       }[state] || "Checking payment") +
       "</h2><p>Check My ticket for updates. If you completed payment, do not pay again. Contact the organizer with your payment ID if needed.</p>",
   );
@@ -172,37 +172,35 @@ async function outcome(state) {
 async function checkout() {
   const order = await payment({});
   if (order.state) return outcome(order.state);
-  if (!window.Razorpay)
+  if (!window.Cashfree)
     await new Promise((resolve, reject) => {
       const script = document.createElement("script");
-      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
       script.onload = resolve;
       script.onerror = () =>
         reject(Error("Checkout could not load. Try again."));
       document.head.append(script);
     });
   if (seconds() < 1) return ticket();
-  const widget = new window.Razorpay({
-    key: order.key,
-    order_id: order.order_id,
-    amount: 19900,
-    currency: "INR",
-    name: "Encore",
-    description: "After Hours",
-    prefill: { email: user.email },
-    timeout: seconds(),
-    theme: { color: "#ff6b5e" },
-    modal: { ondismiss: () => ticket().catch(fail) },
-    handler: async (proof) => {
-      try {
-        await outcome((await payment({ proof })).state);
-      } catch (e) {
-        fail(e);
-      }
-    },
-  });
+  const cashfree = window.Cashfree({ mode: "sandbox" });
   dialog.close();
-  widget.open();
+  // Reset the hosted modal at our deadline even though Cashfree orders last longer.
+  const cutoff = setTimeout(
+    () => location.reload(),
+    Math.max(0, Date.parse(mine.expires) - Date.now() - offset),
+  );
+  let result;
+  try {
+    result = await cashfree.checkout({
+      paymentSessionId: order.session,
+      redirectTarget: "_modal",
+    });
+  } finally {
+    clearTimeout(cutoff);
+  }
+  const { state } = await payment({ check: true });
+  if (state === "unpaid" && result?.error) return ticket();
+  await outcome(state);
 }
 async function reserve() {
   await unwrap(db.rpc("reserve"));
@@ -225,7 +223,7 @@ async function ticket() {
   }
   show(
     active()
-      ? "<h2>Seat reserved</h2><p>After Hours · General admission</p>Time left<br><time id=timer></time><button class=primary id=pay>Pay ₹199 · Test Mode</button>"
+      ? "<h2>Seat reserved</h2><p>After Hours · General admission</p>Time left<br><time id=timer></time><button class=primary id=pay>Pay ₹199 · Cashfree Sandbox</button>"
       : "<h2>" +
           (mine ? "Reservation expired" : "My ticket") +
           "</h2><p>" +

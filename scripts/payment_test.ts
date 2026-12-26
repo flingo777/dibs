@@ -1,48 +1,72 @@
-// Run with deno test --allow-env scripts/payment_test.ts. No external requests.
 import { strict as assert } from "node:assert";
 import { createHmac } from "node:crypto";
 Deno.test(
-  "checkout and webhook signatures plus server-side amount validation",
+  "Cashfree sandbox order, ownership, verification and refund",
   async () => {
     const env = {
       SUPABASE_URL: "https://project.invalid",
       SUPABASE_SERVICE_ROLE_KEY: "mock",
-      RAZORPAY_KEY_ID: "rzp_test_sample",
-      RAZORPAY_KEY_SECRET: "mock-checkout",
-      RAZORPAY_WEBHOOK_SECRET: "mock-hook",
+      CASHFREE_APP_ID: "mock",
+      CASHFREE_SECRET_KEY: "secret",
     };
-    for (const [name, value] of Object.entries(env)) Deno.env.set(name, value);
-    const originalFetch = globalThis.fetch;
-    let amount = 19900;
+    for (const [k, v] of Object.entries(env)) Deno.env.set(k, v);
+    const originalFetch = globalThis.fetch,
+      originalServe = Deno.serve;
+    const bid = crypto.randomUUID(),
+      oid = "encore_" + bid;
+    const booking = {
+      id: bid,
+      uid: "owner",
+      order_id: "",
+      expires: new Date(Date.now() + 300000).toISOString(),
+    };
+    const order = {
+      order_id: oid,
+      order_amount: 199,
+      order_currency: "INR",
+      order_status: "ACTIVE",
+      payment_session_id: "session",
+    };
+    const payment = {
+      order_id: oid,
+      cf_payment_id: "12345",
+      payment_amount: 199,
+      payment_currency: "INR",
+      payment_status: "SUCCESS",
+      payment_completion_time: new Date().toISOString(),
+    };
     let confirmations = 0,
       refunds = 0;
     const mock = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      const body = JSON.parse(String(init?.body || "{}"));
       if (url.endsWith("/auth/v1/user")) return Response.json({ id: "owner" });
-      if (url.endsWith("/payment_record"))
-        return Response.json({ uid: "owner", order_id: "order_1" });
-      if (url.endsWith("/payments/pay_1"))
-        return Response.json({
-          order_id: "order_1",
-          amount,
-          currency: "INR",
-          status: "captured",
-          id: "pay_1",
-        });
-      if (url.endsWith("/settle")) {
-        const valid = JSON.parse(String(init?.body)).valid;
-        if (valid) confirmations++;
-        return Response.json(valid ? "confirmed" : "refund");
+      if (url.endsWith("/payment_record")) {
+        if (body.oid) booking.order_id = body.oid;
+        return Response.json(booking);
       }
-      if (url.endsWith("/refund")) {
-        refunds++;
-        return Response.json({ id: "rfnd_1" });
+      if (url.endsWith("/settle")) {
+        if (body.valid) confirmations++;
+        return Response.json(body.valid ? "confirmed" : "refund");
       }
       if (url.endsWith("/log_refund")) return Response.json(null);
-      throw Error("Unexpected request " + url);
+      assert.ok(url.startsWith("https://sandbox.cashfree.com/pg/orders"));
+      if (url.endsWith("/orders")) {
+        assert.equal(body.order_amount, 199);
+        assert.equal(body.order_id, oid);
+        assert.equal(new Headers(init?.headers).get("x-idempotency-key"), bid);
+        return Response.json(order);
+      }
+      if (url.endsWith("/" + oid)) return Response.json(order);
+      if (url.endsWith("/payments")) return Response.json([payment]);
+      if (url.endsWith("/refunds")) {
+        assert.equal(body.refund_amount, payment.payment_amount);
+        refunds++;
+        return Response.json({ refund_id: body.refund_id });
+      }
+      throw Error("Unexpected request");
     };
     globalThis.fetch = mock as typeof fetch;
-    const originalServe = Deno.serve;
     let handle!: (r: Request) => Promise<Response>;
     Object.assign(Deno, {
       serve: (handler: typeof handle) => {
@@ -59,38 +83,41 @@ Deno.test(
             body,
           }),
         );
-      const sign = (data: string, key: string) =>
-        createHmac("sha256", key).update(data).digest("hex");
-      const proof = (signature: string) =>
-        post(
-          JSON.stringify({
-            bid: "booking",
-            proof: {
-              razorpay_signature: signature,
-              razorpay_payment_id: "pay_1",
-            },
-          }),
-          { authorization: "Bearer token" },
-        );
-      assert.equal((await proof("0".repeat(64))).status, 403);
-      const webhook = JSON.stringify({
-        event: "payment.captured",
-        payload: { payment: { entity: { id: "pay_1", order_id: "order_1" } } },
+      const invoke = (check = false) =>
+        post(JSON.stringify({ bid, check, order_status: "PAID" }), {
+          authorization: "Bearer token",
+        });
+      booking.uid = "someone else";
+      assert.equal((await invoke()).status, 403);
+      booking.uid = "owner";
+      assert.equal((await (await invoke()).json()).session, "session");
+      assert.equal((await (await invoke(true)).json()).state, "unpaid");
+      const raw = JSON.stringify({
+        type: "PAYMENT_SUCCESS_WEBHOOK",
+        data: { order: { order_id: oid } },
       });
+      const time = String(Date.now());
       const headers = {
-        "x-razorpay-signature": sign(webhook, env.RAZORPAY_WEBHOOK_SECRET),
+        "x-webhook-timestamp": time,
+        "x-webhook-signature": createHmac("sha256", env.CASHFREE_SECRET_KEY)
+          .update(time + raw)
+          .digest("base64"),
       };
-      assert.equal((await post(webhook + " ", headers)).status, 401);
+      assert.equal((await post(raw + " ", headers)).status, 401);
       assert.equal(confirmations, 0);
-      assert.equal(
-        (await proof(sign("order_1|pay_1", env.RAZORPAY_KEY_SECRET))).status,
-        200,
-      );
+      order.order_status = "PAID";
+      assert.equal((await (await invoke(true)).json()).state, "confirmed");
       assert.equal(confirmations, 1);
-      amount = 100;
-      assert.equal((await post(webhook, headers)).status, 200);
-      assert.equal(confirmations, 1);
+      payment.payment_amount = 1;
+      assert.equal((await post(raw, headers)).status, 200);
       assert.equal(refunds, 1);
+      payment.payment_amount = 199;
+      payment.payment_completion_time = new Date(
+        Date.now() + 600000,
+      ).toISOString();
+      assert.equal((await post(raw, headers)).status, 200);
+      assert.equal(refunds, 2);
+      assert.equal(confirmations, 1);
     } finally {
       globalThis.fetch = originalFetch;
       Object.assign(Deno, { serve: originalServe });
