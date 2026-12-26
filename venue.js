@@ -53,6 +53,7 @@ const chairs = [
   makeChair("#777982", "#505159", "#2d2e34", "#90919a"),
   makeChair("#aefac8", "#70d398", "#399367", "#c7f6d7"),
   makeChair("#5a5a5e", "#303034", "#161619", "#747478", true),
+  makeChair("#ffcf8b", "#c1792c", "#6f3914", "#ffdb9b"),
 ];
 const $scene = $("scene"),
   mini = $("mini");
@@ -60,6 +61,7 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 export function mount(change) {
   let selected = 45,
     taken = new Set(),
+    temporary = new Set(),
     picks = new Set(),
     hover = 0,
     mode = "orbit",
@@ -143,7 +145,13 @@ export function mount(change) {
       chairs,
       small,
       style: ({ id, r, n }) => ({
-        state: taken.has(id) ? 2 : picks.has(id) ? 1 : 0,
+        state: picks.has(id)
+          ? 1
+          : temporary.has(id)
+            ? 5
+            : taken.has(id)
+              ? 2
+              : 0,
         emphasis: emphasis[id],
         bounce: paused ? 0 : sin(pop[id] * Math.PI),
         offset: small ? 0 : chairMotion(id, r, n) + 0.08 * emphasis[id],
@@ -181,11 +189,13 @@ export function mount(change) {
           ? "#fff"
           : picks.has(id)
             ? "#93d5ff"
-            : taken.has(id)
-              ? "#45474f"
-              : hover === id
-                ? "#87dfa9"
-                : "#23764d";
+            : temporary.has(id)
+              ? "#b46b22"
+              : taken.has(id)
+                ? "#45474f"
+                : hover === id
+                  ? "#87dfa9"
+                  : "#23764d";
       c.beginPath();
       c.roundRect(u - s / 2, v - s / 2, s, s, s * 0.29);
       c.fill();
@@ -502,7 +512,8 @@ export function mount(change) {
     }
   });
   requestAnimationFrame(frame);
-  return (id, unavailable, chosen, held) => {
+  return (id, unavailable, chosen, held, holds = []) => {
+    temporary = new Set(holds);
     selected = id;
     locked = held;
     taken = new Set(unavailable);

@@ -37,7 +37,12 @@ try {
     payment: "123",
     created: new Date(),
   }));
+  let position = null;
   const status = () => ({
+    position,
+    queued: !!position,
+    held: taken.slice(0, 1),
+    sold: taken.slice(1),
     now: new Date(),
     staff,
     remaining: 100 - taken.length,
@@ -129,6 +134,10 @@ try {
       });
     const rpc = u.pathname.split("/").pop();
     let json = status();
+    if (rpc === "waitlist") {
+      position = r.request().postDataJSON().joining ? 1 : null;
+      json = null;
+    }
     if (rpc === "organizer_hold") {
       const { bid, requested } = r.request().postDataJSON();
       expect(bid).toBe("hold");
@@ -141,10 +150,17 @@ try {
         ? { result: "Admit", email: "guest@example.org" }
         : rows;
     if (rpc === "payment") {
-      if (!r.request().postDataJSON().check) {
+      if (r.request().postDataJSON().organizer) {
+        expect(r.request().postDataJSON().bid).toBe("refundOrder");
+        json = { state: "refunded" };
+        rows.find((r) => r.hold_id === "refundOrder").issues[0].refund_status =
+          "SUCCESS";
+      } else if (!r.request().postDataJSON().check) {
         mine.order_id = "encore_abc";
         json = { session: "sandbox" };
-      } else if (++checks === 1) json = { state: "pending" };
+      } else if (++checks === 1) json = { state: "unpaid" };
+      else if (checks === 2) json = { state: "failed" };
+      else if (checks === 3) json = { state: "pending" };
       else {
         mine.ticket = token;
         staff = true;
@@ -185,12 +201,15 @@ try {
   await page.goto("https://encore.test/");
   const el = (selector) => page.locator(selector);
   await expect(el("#count.online")).toHaveText("97 available");
+  await expect(el("#heldCount")).toHaveText("Held 1");
+  await expect(el("#soldCount")).toHaveText("Sold 2");
   await expect(el("#air .carrier")).toHaveCount(2);
   await page.click("#info");
   await expect(el(".schedule")).toContainText("7:00 PM");
   await page.click("#close");
   await page.setViewportSize({ width: 390, height: 790 });
   await expect(el("#handle")).toHaveAttribute("aria-expanded", "false");
+  await expect(el(".event .meta:last-child")).toBeVisible();
   const handle = await el("#handle").boundingBox();
   await page.mouse.move(handle.x + 80, handle.y + 12);
   await page.mouse.down();
@@ -222,6 +241,13 @@ try {
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
+    const legend = await el(".legend").boundingBox();
+    const tools = await el(".zoom").boundingBox();
+    expect(legend.x + legend.width).toBeLessThanOrEqual(tools.x + 1);
+    const venue = await el(".event .meta:last-child").boundingBox();
+    const scene = await el("#scene").boundingBox();
+    if (width <= 900)
+      expect(venue.y + venue.height).toBeLessThanOrEqual(scene.y + 1);
   }
   await page.click("#book");
   await page.fill("#email", "guest@example.org");
@@ -232,6 +258,9 @@ try {
   await expect(el("[data-seat]")).toHaveCount(2);
   await page.click("#more");
   await expect(el("[data-seat]")).toHaveCount(3);
+  await page.click("#more");
+  await expect(el("#more")).toBeDisabled();
+  await page.click("#less");
   await expect(el("#action")).toHaveText("Update hold");
   signal();
   await page.waitForTimeout(300);
@@ -249,6 +278,14 @@ try {
   await page.reload();
   await expect(el("#action")).toHaveText("Review hold");
   await page.click("#book");
+  await page.click("#pay");
+  await expect(el("#message")).toContainText("Payment failed.");
+  await expect(el("#pay")).toContainText("Retry payment");
+  await page.click("#close");
+  signal();
+  await expect(el("#notice")).toContainText("Payment failed.");
+  await page.click("#book");
+  await expect(el("#message")).toContainText("released automatically");
   await page.click("#pay");
   await expect(el("#message")).toContainText("pending");
   await expect(el("#pay")).toHaveCount(0);
@@ -280,7 +317,22 @@ try {
     email: "other@example.org",
     created: new Date(),
   });
+  rows.unshift({
+    seat: 10,
+    hold_id: "refundOrder",
+    state: "Expired",
+    order: "encore_refund",
+    email: "expired@example.org",
+    created: new Date(),
+    issues: [
+      { payment: "485", refund: "refund_485", refund_status: "PENDING" },
+    ],
+  });
   await page.click("#desk");
+  await expect(el("#stats")).toContainText("Open refunds1");
+  await page.click(".verifyOrder");
+  await expect(el("#orgResult")).toContainText("refunded");
+  await expect(el("#stats")).toContainText("Open refunds0");
   await expect(el("#grid button")).toHaveCount(100);
   await page.click("#grid button:first-child");
   await page.click("#grid button:nth-child(2)");
@@ -299,9 +351,36 @@ try {
   await page.fill("#code", token);
   await page.click("#admit");
   await expect(el("#result")).toHaveText("Admit");
+  await page.click("#close");
+  taken.splice(
+    0,
+    taken.length,
+    ...Array.from({ length: 100 }, (_, i) => i + 1),
+  );
+  signal();
+  await expect(el("#action")).toHaveText("Join waiting list");
+  await page.click("#book");
+  await page.click("#queueConfirm");
+  await expect(el("#wallet")).toContainText("Waiting list · #1");
+  await page.click("#leaveQueue");
+  await page.click("#queueConfirm");
+  await expect(el("dialog")).not.toBeVisible();
+  await page.click("#book");
+  await page.click("#queueConfirm");
+  await expect(el("#wallet")).toContainText("Waiting list · #1");
+  position = null;
+  mine = {
+    id: "offer",
+    offered: true,
+    seat: 1,
+    seats: [1],
+    expires: new Date(Date.now() + 300000),
+  };
+  signal();
+  await expect(el("#wallet #pay")).toContainText("₹199");
   expect(errors).toEqual([]);
   console.log(
-    "Live seat changes, responsive layouts, holds, pending checkout, QR pass, dashboard and admission passed.",
+    "Live availability, responsive layouts, holds, failed and pending payments, QR pass, organizer refund checks, entry and waiting list passed.",
   );
 } finally {
   await browser.close();

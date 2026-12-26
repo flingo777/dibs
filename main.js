@@ -78,10 +78,22 @@ let user,
   mine,
   offset = 0,
   stream,
-  remaining;
+  remaining,
+  temporary = [],
+  position = null,
+  queued = false,
+  queueSize = 0;
+const eventTitle = document.title;
+const allowance = () => Math.max(0, 4 - tickets.length);
+const waiting = () =>
+  !active() &&
+  (position || queued || (!remaining && temporary.length)) &&
+  allowance() > 0;
+
 const seconds = () =>
   Math.ceil((Date.parse(mine?.expires) - Date.now() - offset) / 1000);
 const active = () => mine && !mine.ticket && seconds() > 0;
+const lockedHold = () => active() && !!(mine.order_id || queued);
 function stop() {
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
@@ -148,11 +160,18 @@ async function refresh() {
   const s = await unwrap(db.rpc("fest_status"));
   if (serial < lastStatus) return;
   lastStatus = serial;
-  const previous = JSON.stringify([mine, orders, tickets]);
+  const previous = JSON.stringify([mine, orders, tickets, position, queued]);
   const wasHeld = active();
   mine = s.mine;
   offset = Date.parse(s.now) - Date.now();
   remaining = s.remaining;
+  temporary = s.held || [];
+  position = s.position;
+  queued = s.queued;
+  queueSize = s.queue_size;
+  $("heldCount").textContent = "Held " + temporary.length;
+  $("soldCount").textContent =
+    "Sold " + (s.sold?.length ?? s.taken.length - temporary.length);
   $("desk").hidden = !s.staff;
   if (
     !s.staff &&
@@ -161,7 +180,17 @@ async function refresh() {
   )
     dialog.close();
   taken = s.taken || [];
-  $("count").textContent = remaining + " available";
+  $("count").textContent = position
+    ? "Waiting · #" + position
+    : active() && mine.offered
+      ? "Seat offered · " + label(mine.seat)
+      : remaining + " available";
+  document.title =
+    active() && mine.offered
+      ? "Your seat is ready · Encore"
+      : position
+        ? "Waiting #" + position + " · Encore"
+        : eventTitle;
   $("count").classList.toggle("online", live);
   $("count").title = live ? "Live availability" : "Checking periodically";
   tickets = s.tickets || [];
@@ -172,7 +201,7 @@ async function refresh() {
       update,
       Math.max(100, Date.parse(s.next_expiry) - Date.parse(s.now) + 100),
     );
-  const editable = active() && !mine.order_id;
+  const editable = active() && !lockedHold();
   if (editable) taken = taken.filter((id) => !mine.seats.includes(id));
   if (editable && draftId !== mine.id) {
     restoreHold();
@@ -186,7 +215,8 @@ async function refresh() {
   if (active() && mine.order_id) {
     if (!mine.seats.includes(selected)) selected = mine.seats[0];
     notice(
-      "Checkout started. Check payment status in Review hold. These seats are locked until payment or expiry.",
+      holdMessage(results.get(mine.id)) ||
+        "Checkout started. Check payment status in Review hold.",
     );
   } else if (taken.includes(selected) && taken.length < 100)
     selected = seats.find((id) => !taken.includes(id));
@@ -194,14 +224,21 @@ async function refresh() {
     notice(
       seatNames(lost) + " just became unavailable. Review your selection.",
     );
-  if (wasHeld && mine?.ticket) notice();
+  if (mine?.ticket && wasHeld) notice();
+  if (lockedHold() && !mine.order_id) selected = mine.seats[0];
+  if (active() && mine.offered && !mine.order_id)
+    notice("Your waiting list seat is ready. Review your hold to pay.");
+  if (!active() && (waiting() || chosen.size > allowance())) {
+    chosen.clear();
+    notice();
+  }
   if (wasHeld && !active() && !mine?.ticket)
     notice("Your hold ended. Check My tickets if you paid.");
   renderSeat(true);
   if (
     dialog.open &&
     $("wallet") &&
-    previous !== JSON.stringify([mine, orders, tickets]) &&
+    previous !== JSON.stringify([mine, orders, tickets, position, queued]) &&
     !$("pay")?.disabled
   )
     renderWallet();
@@ -221,7 +258,7 @@ function restoreHold() {
 }
 const changed = () =>
   active() &&
-  !mine.order_id &&
+  !lockedHold() &&
   (chosen.size !== mine.seats.length ||
     mine.seats.some((id) => !chosen.has(id)));
 
@@ -229,11 +266,12 @@ function setSize(n) {
   size = n;
   $("party").textContent = n + (n === 1 ? " seat" : " seats");
   $("less").disabled = n <= 1;
-  $("more").disabled = n >= 100 - taken.length;
+  $("more").disabled = n >= Math.min(allowance(), 100 - taken.length);
   $("findLabel").textContent = "Find best seats";
 }
 function resizeParty(delta) {
   const n = size + delta;
+  if (n > allowance()) return;
   if (!chosen.size || size !== chosen.size) {
     setSize(n);
     if (n <= 4) $("best").click();
@@ -286,19 +324,23 @@ const chosen = new Set();
 setSize(size);
 const drawSeat = mount(focusSeat);
 function focusSeat(id, toggle = false) {
-  if (active() && mine.order_id) {
+  if (lockedHold()) {
     if (mine.seats.includes(id)) {
       selected = id;
       renderSeat();
     }
     return;
   }
-  if (taken.includes(id)) return;
+  if (taken.includes(id) || waiting()) return;
   notice();
   if (toggle) $("findLabel").textContent = "Find best seats";
   selected = id;
   if (toggle) {
     if (chosen.has(id)) chosen.delete(id);
+    else if (chosen.size >= allowance())
+      return notice(
+        "Four tickets per account, including tickets you already have.",
+      );
     else chosen.add(id);
   }
   renderSeat();
@@ -307,6 +349,8 @@ const seatNames = (ids) => ids.map(label).join(", ");
 const total = (ids) => "₹" + (ids.length * 199).toLocaleString("en-IN");
 function renderSeat(keepSize = false) {
   const basket = $("basket");
+  const maximum = Math.min(allowance(), 100 - taken.length);
+  if (size > maximum && maximum > 0) setSize(maximum);
   const lastSeats = new Set(
     [...basket.querySelectorAll("[data-seat]")].map((el) =>
       Number(el.dataset.seat),
@@ -315,13 +359,18 @@ function renderSeat(keepSize = false) {
   const lastHeight = basket.scrollHeight;
   const scrollPosition = basket.scrollTop;
   basket.replaceChildren();
-  if (active() && mine.order_id)
+  if (lockedHold())
     basket.textContent = "Held for you · " + seatNames(mine.seats);
   else if (!chosen.size)
-    basket.textContent =
-      taken.length === 100
-        ? "All seats are currently taken."
-        : "Pick on the map or find seats together.";
+    basket.textContent = !allowance()
+      ? "You have all four tickets allowed per account."
+      : position
+        ? "Stay here. The next available seat will be held for five minutes when it’s your turn."
+        : waiting()
+          ? "All seats are held or sold. Join the list for one seat."
+          : taken.length === 100
+            ? "All 100 tickets have been sold."
+            : "Pick on the map or find seats together.";
   for (const id of chosen) {
     const chip = document.createElement("button");
     chip.dataset.seat = id;
@@ -392,13 +441,12 @@ function renderSeat(keepSize = false) {
     $("addSeat").textContent + " seat " + label(selected),
   );
   $("addSeat").setAttribute("aria-pressed", String(chosen.has(selected)));
-  const held = active() && !!mine.order_id;
+  const held = lockedHold();
   if (!keepSize && chosen.size && size !== chosen.size) setSize(chosen.size);
-  if (!chosen.size && size > 4) setSize(2);
-  $("more").disabled = size >= 100 - taken.length;
-  $("finder").hidden = $("manual").hidden = !!held;
-  $("best").disabled = taken.length === 100 || size > 4;
-  if (size > 4) $("findLabel").textContent = "Max 4 together";
+  $("more").disabled = size >= maximum;
+  $("finder").hidden = $("manual").hidden =
+    !!held || !!waiting() || !allowance() || taken.length === 100;
+  $("best").disabled = size > maximum;
   const items = held ? mine.seats : [...chosen];
   $("summary").textContent = items.length
     ? items.length +
@@ -429,15 +477,27 @@ function renderSeat(keepSize = false) {
         : items.length === 1
           ? "Reserve " + label(items[0])
           : "Reserve seats";
-  $("book").disabled = !held && (!items.length || taken.length === 100);
+  if (waiting())
+    $("action").textContent = position
+      ? "Leave waiting list"
+      : "Join waiting list";
+  if (!allowance() && !active()) $("action").textContent = "My tickets";
+  $("book").disabled =
+    !waiting() &&
+    !!allowance() &&
+    !held &&
+    (!items.length || taken.length === 100);
   $("hint").textContent = held
     ? "Complete your current hold first"
-    : "5-minute hold at checkout";
+    : waiting()
+      ? "One seat per offer · 5 minutes to pay"
+      : "5-minute hold · 4 tickets per account";
   drawSeat(
     selected,
     held ? taken.filter((id) => !mine.seats.includes(id)) : taken,
     held ? new Set(mine.seats) : chosen,
     !!held,
+    temporary,
   );
   tick();
 }
@@ -539,9 +599,9 @@ bind("info", () =>
     `<div class="artistArt"></div><h2>The Wildcards</h2>
     <p>The Wildcards headline Growling Loud at Campus Fest 2027. The band plays in the round, with fans on all sides of the stage.</p>
     <h3>Saturday, 20 February · IST</h3>
-    <p>Open Air Theatre, Main Campus</p>
+    <p>Campus Amphitheatre, Main Campus</p>
     <dl class="schedule"><dt>6:30 PM</dt><dd>Doors open</dd><dt>7:00 PM</dt><dd>The Wildcards live</dd><dt>9:30 PM</dt><dd>Concert ends</dd></dl>
-    <h3>Choosing seats</h3><p>Rows A and B share the lowest tier. Each pair of rows rises one level up to I and J. Find best seats groups up to four together. Seat views are simulated.</p>
+    <h3>Choosing seats</h3><p>Rows A and B share the lowest tier. Each pair of rows rises one level up to I and J. Each account can book up to four tickets. Find best seats keeps your group together. Seat views are simulated.</p>
     <h3>Tickets and entry</h3><p>Pay within five minutes using Cashfree Sandbox. Bring your college ID and the individual QR code from My tickets.</p>`,
   ),
 );
@@ -557,7 +617,10 @@ async function payment(body, bid = mine.id) {
   return data;
 }
 const messages = {
-  pending: "Payment pending. Please don’t pay again while we check.",
+  failed: "Payment failed.",
+  cancelled: "Payment cancelled.",
+  pending:
+    "Payment pending. Don’t pay again. Use Check payment status for an update.",
   unpaid:
     "No successful payment found. If charged, wait and check again before retrying.",
   refund: "Refund requested. You can track the payment below.",
@@ -565,6 +628,14 @@ const messages = {
   review: "Refund needs review. Contact the organizer with your payment ID.",
   confirmed: "Payment confirmed. Your ticket is ready.",
 };
+function holdMessage(state) {
+  if (state === "failed" || state === "cancelled")
+    return (
+      messages[state] +
+      " Retry before the timer ends or your seats will be released automatically."
+    );
+  return messages[state];
+}
 const results = new Map();
 let checkSequence = 0;
 async function check(bid, initial) {
@@ -575,10 +646,15 @@ async function check(bid, initial) {
     if (sequence !== checkSequence || !dialog.open || !$("wallet")) return;
     if (!state || delay) state = (await payment({ check: true }, bid)).state;
     if (sequence !== checkSequence) return;
+    // The hosted checkout can return before the attempt appears at Cashfree.
+    if (state === "unpaid" && delay < 3000 && mine?.id === bid && active())
+      continue;
     results.set(bid, state);
     await refresh();
     if (sequence !== checkSequence || !dialog.open || !$("wallet")) return;
-    renderWallet(messages[state]);
+    renderWallet(
+      mine?.id === bid && active() ? holdMessage(state) : messages[state],
+    );
     if (state !== "pending") return;
   }
 }
@@ -603,6 +679,7 @@ async function checkout() {
   if (!dialog.open || !$("wallet")) return;
   if (mine?.id !== bid || !active()) return ticket();
   const cashfree = window.Cashfree({ mode: "sandbox" });
+  results.delete(bid);
   dialog.close();
   // Cashfree orders outlive holds. Dismiss the hosted modal at the hold
   // deadline and reconcile on return, including after a browser reload.
@@ -616,6 +693,8 @@ async function checkout() {
       paymentSessionId: order.session,
       redirectTarget: "_modal",
     });
+  } catch {
+    // Even when the SDK rejects, verify the outcome with the server.
   } finally {
     clearTimeout(cutoff);
     sessionStorage.removeItem("encore-checkout");
@@ -630,7 +709,12 @@ async function checkout() {
   }
 }
 async function reserve(ids) {
-  if (!ids.length || (active() && !changed())) return ticket();
+  if (!ids.length || (active() && !changed()) || !allowance()) return ticket();
+  if (ids.length > allowance()) {
+    dialog.close();
+    notice("You can book " + allowance() + " more. Select seats again.");
+    return;
+  }
   if (ids.some((id) => taken.includes(id))) {
     dialog.close();
     notice("Availability changed. Review your seats before reserving.");
@@ -673,14 +757,20 @@ function tick() {
 }
 async function ticket() {
   await refresh();
-  renderWallet();
-  if (
+  const needsCheck =
     mine?.order_id &&
     !mine.ticket &&
     (!results.has(mine.id) || results.get(mine.id) === "pending") &&
-    !orders.find((o) => o.id === mine.id)?.issues?.length
-  )
-    await check(mine.id);
+    !orders.find((o) => o.id === mine.id)?.issues?.length;
+  renderWallet(needsCheck ? "Checking payment…" : "");
+  if (needsCheck) {
+    try {
+      await check(mine.id);
+    } catch (e) {
+      if (dialog.open && $("wallet")) $("message").textContent = "";
+      throw e;
+    }
+  }
 }
 function renderWallet(message = "") {
   const held = active() ? mine : null;
@@ -702,12 +792,23 @@ function renderWallet(message = "") {
       '</p><div class="countdown">Time left <time id="timer"></time></div><p role="alert" id="warning" hidden>Under a minute left on your hold.</p>';
     if (!inReview && message !== "Checking payment…")
       html +=
-        '<button class="primary" id="pay">Pay ' +
+        '<button class="primary" id="pay">' +
+        (status === "failed" || status === "cancelled"
+          ? "Retry payment · "
+          : "Pay ") +
         total(held.seats) +
         " · Cashfree Sandbox</button>";
     if (!held.order_id && message !== "Checking payment…")
       html +=
-        '<button id="editHold">Edit seats</button><button id="releaseHold">Release hold</button>';
+        (queued
+          ? "<p>Seat changes pause while students are waiting.</p>"
+          : '<button id="editHold">Edit seats</button>') +
+        '<button id="releaseHold">Release hold</button>';
+  } else if (position) {
+    html +=
+      "<p>Waiting list · #" +
+      Number(position) +
+      '</p><p>Keep this page open. You’ll have five minutes to pay when a seat becomes available.</p><button id="leaveQueue">Leave waiting list</button>';
   } else if (!prior.length) {
     html +=
       "<p>" +
@@ -723,7 +824,8 @@ function renderWallet(message = "") {
   }
   html += '<div id="history"></div></section>';
   show(html);
-  $("message").textContent = message;
+  $("message").textContent = message || holdMessage(status) || "";
+  if ($("leaveQueue")) bind("leaveQueue", () => queueDialog(false));
   if (held) {
     if ($("pay"))
       bind("pay", () =>
@@ -760,7 +862,11 @@ function renderWallet(message = "") {
     pass.onchange = () => {
       const target = document.createElement("div");
       $("qr").replaceChildren(target);
-      renderPass(prior[pass.selectedIndex], target, bind).catch(fail);
+      renderPass(
+        { ...prior[pass.selectedIndex], email: user?.email },
+        target,
+        bind,
+      ).catch(fail);
     };
     pass.onchange();
   }
@@ -780,7 +886,7 @@ function renderWallet(message = "") {
         )
         .join("\n") ||
         messages[results.get(o.id)] ||
-        "Payment unconfirmed") +
+        "Payment under verification · Check before paying again") +
       "\n" +
       o.order_id;
     const button = document.createElement("button");
@@ -794,7 +900,25 @@ function renderWallet(message = "") {
   }
 }
 bind("ticket", () => (user ? ticket() : auth(ticket)));
+function queueDialog(joining) {
+  if (active()) return ticket();
+  if (!waiting() || Boolean(position) === joining) return ticket();
+  show(
+    joining
+      ? '<h2>Join the waiting list</h2><p>Released seats go to students in order, one seat each. Keep this page open to see your offer. Your five minutes start when the seat is assigned.</p><button class="primary" id="queueConfirm">Join waiting list</button>'
+      : '<h2>Leave the waiting list?</h2><p>You’ll lose your place and need to join again.</p><button class="primary" id="queueConfirm">Leave waiting list</button>',
+  );
+  bind("queueConfirm", async () => {
+    await unwrap(db.rpc("waitlist", { joining }));
+    await refresh();
+    if (active() || position) renderWallet();
+    else dialog.close();
+  });
+}
 bind("book", () => {
+  if (waiting())
+    return user ? queueDialog(!position) : auth(() => queueDialog(true));
+  if (!allowance()) return ticket();
   const ids = [...chosen];
   return user ? reserve(ids) : auth(() => reserve(ids));
 });
@@ -803,6 +927,8 @@ async function gate() {
     show,
     bind,
     load: () => unwrap(db.rpc("gate")),
+    queueSize: () => queueSize,
+    reconcile: (bid) => payment({ organizer: true, check: true }, bid),
     manage: (bid, requested) =>
       unwrap(db.rpc("organizer_hold", { bid, requested })),
     scan,
@@ -819,12 +945,25 @@ function scan() {
     const token = $("code").value.trim();
     if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(token))
       throw Error("Invalid ticket code");
-    const result = await unwrap(db.rpc("gate", { token }));
+    const result = await unwrap(db.rpc("gate", { token })).catch(() => {
+      throw Error(
+        "Check-in unconfirmed. Check the dashboard for the seat and entry time before deciding on admission.",
+      );
+    });
     show(
       "<h2 id=result></h2><p id=holder></p><button class=primary id=back>Next ticket</button><button id=returnDesk>Back to dashboard</button>",
     );
     $("result").textContent = result.result;
-    $("holder").textContent = result.email || "";
+    $("holder").textContent = [
+      result.email,
+      result.seat && label(result.seat),
+      result.checked &&
+        new Date(result.checked).toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+        }) + " IST",
+    ]
+      .filter(Boolean)
+      .join(" · ");
     bind("back", scan);
     bind("returnDesk", gate);
   });
@@ -917,6 +1056,10 @@ update().then(async () => {
 });
 let polls = 0;
 setInterval(() => {
-  if (!document.hidden && (!live || ++polls % 6 === 0)) update();
+  if (
+    !document.hidden &&
+    (position || (dialog.open && refreshDesk) || !live || ++polls % 6 === 0)
+  )
+    update();
 }, 10000);
 setInterval(tick, 1000);

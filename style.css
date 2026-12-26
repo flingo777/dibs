@@ -2030,3 +2030,54 @@ body.wide #venue {
     height: calc(100dvh - var(--header) - var(--hero) - var(--bar) - 62px);
   }
 }
+
+.headline {
+  color: #c9e8ff;
+  text-shadow: 0 1px 5px #000;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.banner strong {
+  color: white;
+  font-weight: 700;
+}
+.legend span:nth-child(3):before {
+  background: #bc742a;
+  border-color: #ffcf8b;
+}
+.legend {
+  gap: clamp(8px, 1vw, 16px);
+}
+@media (max-width: 900px) {
+  body:not(.wide) {
+    --hero: 145px;
+  }
+  .event .meta:last-child {
+    display: flex;
+  }
+  .banner {
+    height: 92px;
+  }
+  .headline {
+    font-size: 10px;
+    margin-bottom: 2px;
+  }
+}
+@media (max-width: 440px), (min-width: 901px) and (max-width: 1024px) {
+  .legend {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 5px 10px;
+  }
+}
+td .verifyOrder {
+  display: block;
+  padding: 5px 0;
+  color: #a6dafb;
+  font:
+    600 12px "Inter Variable",
+    sans-serif;
+}

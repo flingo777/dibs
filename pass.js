@@ -12,7 +12,7 @@ const calendar = [
   "DTSTART:20270220T133000Z",
   "DTEND:20270220T160000Z",
   "SUMMARY:Growling Loud - The Wildcards",
-  "LOCATION:Open Air Theatre\\, Main Campus",
+  "LOCATION:Campus Amphitheatre\\, Main Campus",
   "DESCRIPTION:Doors open at 6:30 PM IST. Bring your college ID and QR ticket.",
   "END:VEVENT",
   "END:VCALENDAR",
@@ -30,9 +30,9 @@ async function artwork(item) {
     stage.addTitle();
     banner = stage.screen;
   }
-  const c = canvas(960, 1140);
+  const c = canvas(960, 1250);
   c.fillStyle = "#fafafc";
-  c.fillRect(0, 0, 960, 1140);
+  c.fillRect(0, 0, 960, 1250);
   function text(
     value,
     x,
@@ -45,7 +45,7 @@ async function artwork(item) {
     c.textAlign = align;
     c.fillStyle = color;
     c.font = weight + " " + size + 'px "Inter Variable", sans-serif';
-    c.fillText(value, x, y);
+    c.fillText(value, x, y, 880);
   }
   c.fillStyle = "#0a0a0b";
   c.fillRect(0, 0, 960, 350);
@@ -54,7 +54,7 @@ async function artwork(item) {
   c.drawImage(banner, 366, 144, 868, 316, 0, 90, 960, 275);
   text("The Wildcards", 48, 436, 48, 700);
   text("20 Feb 2027  ·  7 PM IST", 48, 505, 38);
-  text("Open Air Theatre, Main Campus", 48, 560, 36);
+  text("Campus Amphitheatre, Main Campus", 48, 560, 36);
   c.setLineDash([12, 12]);
   c.strokeStyle = "#acacb1";
   c.lineWidth = 3;
@@ -68,6 +68,24 @@ async function artwork(item) {
   text(item.checked ? "Checked in" : "Admit one  ·  ₹199", 554, 946, 36, 600);
   text("Doors 6:30 PM", 554, 1006, 32);
   text(item.ticket, 480, 1100, 31, 500, "#48484a", "center");
+  text(
+    "Booked by " + (item.email || "Encore attendee"),
+    480,
+    1160,
+    30,
+    600,
+    "#111114",
+    "center",
+  );
+  text(
+    "Bring college ID · One entry per QR code",
+    480,
+    1210,
+    28,
+    500,
+    "#48484a",
+    "center",
+  );
   return c.canvas;
 }
 
@@ -77,7 +95,7 @@ export async function renderPass(item, target, bind) {
   if (!target.isConnected) return;
   const seat = label(item.seat);
   const name = "Growling-Loud-" + seat + ".png";
-  target.innerHTML = `<img alt="Growling Loud, The Wildcards. Seat ${seat}, 20 Feb 2027 at 7 PM IST. Open Air Theatre, Main Campus. ${item.checked ? "Already checked in" : "Admit one"}. QR code for entry.">
+  target.innerHTML = `<img alt="Growling Loud, The Wildcards. Seat ${seat}, 20 Feb 2027 at 7 PM IST. Campus Amphitheatre, Main Campus. ${item.checked ? "Already checked in" : "Admit one"}. QR code for entry.">
  <a class="primary" download="${name}">Save ticket for offline use</a>
  <div class="passTools"><a download="Growling-Loud.ics">Add to calendar</a><button hidden id="sharePass">Share ${seat}</button></div>
  <p>Bring your college ID. Each code allows one entry.</p>`;

@@ -8,6 +8,7 @@ Deno.test(
       SUPABASE_SERVICE_ROLE_KEY: "mock",
       CASHFREE_APP_ID: "mock",
       CASHFREE_SECRET_KEY: "secret",
+      RECOVERY_KEY: "test-only",
     };
     for (const [k, v] of Object.entries(env)) Deno.env.set(k, v);
     const originalFetch = globalThis.fetch,
@@ -34,16 +35,21 @@ Deno.test(
       payment_amount: 398,
       payment_currency: "INR",
       payment_status: "SUCCESS",
+      payment_time: new Date().toISOString(),
       payment_completion_time: new Date().toISOString(),
     };
     let confirmations = 0,
       refunds = 0;
     let refundStatus = "PENDING";
-    let attempted = false;
+    let attempted = false, organizer = false;
+    const previous: { payment_status: string; payment_time: string }[] = [];
     const mock = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const body = JSON.parse(String(init?.body || "{}"));
       if (url.endsWith("/auth/v1/user")) return Response.json({ id: "owner" });
+      if (url.endsWith("/recovery_batch")) return Response.json([oid]);
+      if (url.endsWith("/is_organizer")) return Response.json(organizer);
+      if (url.endsWith("/refund_key_for")) return Response.json(bid);
       if (url.endsWith("/payment_record")) {
         if (body.oid) booking.order_id = body.oid;
         return Response.json(booking);
@@ -65,7 +71,7 @@ Deno.test(
       }
       if (url.endsWith("/" + oid)) return Response.json(order);
       if (url.endsWith("/payments")) {
-        return Response.json(attempted ? [payment] : []);
+        return Response.json(attempted ? [payment, ...previous] : []);
       }
       if (url.endsWith("/refunds/refund_12345")) {
         return refunds
@@ -108,12 +114,27 @@ Deno.test(
         post(JSON.stringify({ bid, check, order_status: "PAID" }), {
           authorization: "Bearer token",
         });
+      assert.equal((await post("{}", { "x-recovery-key": "bad" })).status, 401);
+      assert.equal(
+        (await post(JSON.stringify({ bid, organizer: true }), {
+          authorization: "Bearer token",
+        })).status,
+        403,
+      );
       booking.uid = "someone else";
       assert.equal((await invoke()).status, 403);
       booking.uid = "owner";
       assert.equal((await (await invoke()).json()).session, "session");
       assert.equal((await (await invoke(true)).json()).state, "unpaid");
       attempted = true;
+      payment.payment_status = "FAILED";
+      assert.equal((await (await invoke(true)).json()).state, "failed");
+      assert.equal((await (await invoke()).json()).session, "session");
+      previous.push({ payment_status: "PENDING", payment_time: "2025-01-01" });
+      assert.equal((await (await invoke(true)).json()).state, "pending");
+      previous[0].payment_status = "FAILED";
+      payment.payment_status = "USER_DROPPED";
+      assert.equal((await (await invoke(true)).json()).state, "cancelled");
       payment.payment_status = "PENDING";
       assert.equal((await (await invoke()).json()).state, "pending");
       payment.payment_status = "SUCCESS";
@@ -143,9 +164,29 @@ Deno.test(
       assert.equal((await post(raw, headers)).status, 200);
       assert.equal(refunds, 1);
       refundStatus = "SUCCESS";
+      assert.deepEqual(
+        await (await post("{}", { "x-recovery-key": "test-only" })).json(),
+        { count: 1, failed: 0 },
+      );
       assert.equal((await (await invoke(true)).json()).state, "refunded");
       assert.equal(refunds, 1);
       assert.equal(confirmations, 1);
+      // A valid second attempt must be considered even when the first one was late.
+      previous.push(
+        {
+          ...payment,
+          cf_payment_id: "9876",
+          payment_completion_time: new Date().toISOString(),
+        } as typeof payment,
+      );
+      organizer = true;
+      booking.uid = "another-attendee";
+      const verified = await post(JSON.stringify({ bid, organizer: true }), {
+        authorization: "Bearer token",
+      });
+      assert.equal((await verified.json()).state, "confirmed");
+      assert.equal(confirmations, 2);
+      assert.equal(refunds, 1);
     } finally {
       globalThis.fetch = originalFetch;
       Object.assign(Deno, { serve: originalServe });

@@ -6,9 +6,9 @@ import { readdirSync, readFileSync } from "node:fs";
 test("capacity, expiry, payment and entry invariants", async () => {
   const db = new PGlite();
   await db.exec(`create role anon;create role authenticated;create role service_role;
- create schema auth;create table auth.users(id uuid primary key,email text);
+ create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz default now());
  create function auth.uid() returns uuid language sql as $$select current_setting('test.uid')::uuid$$;
- insert into auth.users select gen_random_uuid(),n::text from generate_series(1,101)n;`);
+ insert into auth.users(id,email) select gen_random_uuid(),n::text from generate_series(1,101)n;`);
   await db.exec(
     readdirSync("supabase/migrations")
       .filter((name) => name.endsWith(".sql"))
@@ -121,6 +121,8 @@ test("capacity, expiry, payment and entry invariants", async () => {
       "Already checked in",
     );
   }
+  await assert.rejects(group([7, 8]), /Maximum four/);
+  await login(2);
   const stale = await group([7, 8]);
   await one("select payment_record($1,'expiredpair')", [stale]);
   await db.exec("update fest.bookings set expires=now() where ticket is null");
@@ -138,6 +140,7 @@ test("capacity, expiry, payment and entry invariants", async () => {
   await login(101);
   await one("select track_refund('latepair','ref','SUCCESS')");
   await one("select track_refund('latepair','ref','PENDING')");
+  await login(2);
   const late = (await one("select fest_status()")).orders.find(
     (o) => o.id === stale,
   );
@@ -171,6 +174,96 @@ test("capacity, expiry, payment and entry invariants", async () => {
   const summary = await one("select fest_overview()");
   assert.deepEqual(summary, { sold: [5, 6, 100], held: [10], checked: 3 });
   await db.exec("reset role");
+  // A confirmed attendee can't increase a hold past the account limit via staff.
+  const allRows = await one("select gate()");
+  assert.ok(allRows.find((r) => r.seat === 100 && r.checked)?.checked_by);
+  const batch = await one("select array_agg(o) from recovery_batch() o");
+  assert.ok(batch.includes("checking"));
+  assert.ok(!batch.includes("expiredpair"));
+  assert.equal(await one("select count(*)::int from recovery_batch()"), 0);
+  await db.exec("set role authenticated");
+  await assert.rejects(one("select recovery_batch()"), /permission denied/);
+  await db.exec("reset role");
+  await db.exec("update fest.bookings set expires=now() where ticket is null");
+  await db.exec("update fest.bookings set created=now()-interval '2 minutes'");
+  const capped = await group([10]);
+  await assert.rejects(manage(capped, [10, 11]), /Maximum four/);
+  await one("select payment_record($1,'delayed')", [capped]);
+  await db.exec("update fest.bookings set expires=now() where ticket is null");
+  await group([11]);
+  assert.equal(await one("select settle('delayed','delay',true)"), "refund");
+
+  await login(50);
+  await db.exec(
+    "update auth.users set email_confirmed_at=null where id=auth.uid()",
+  );
+  await assert.rejects(reserve, /Confirm/);
+  await db.exec(
+    "update auth.users set email_confirmed_at=now(), email='student@gmail.com' where id=auth.uid()",
+  );
+  for (let n = 0; n < 6; n++) {
+    await one("select release_hold($1)", [await reserve()]);
+  }
+  await assert.rejects(reserve, /Too many/);
+  await db.exec("update fest.bookings set created=now()-interval '2 minutes'");
+  const join = () => one("select waitlist(true)");
+  await assert.rejects(join, /available/);
+  // Fill the venue using groups, then contest the first released seat.
+  for (let i = 3; i <= 26; i++) {
+    await login(i);
+    const available = await one(
+      "select array(select n from generate_series(1,100)n where not exists(select from fest.bookings where seat=n and (ticket is not null or expires>now())) limit 4)",
+    );
+    await group(available);
+  }
+  await login(30);
+  await join();
+  await join();
+  await login(31);
+  await join();
+  assert.equal((await one("select fest_status()")).position, 2);
+  await login(32);
+  await join();
+  await one("select waitlist(false)");
+  await db.exec(
+    "update fest.bookings set expires=now() where seat=11 and ticket is null",
+  );
+  await assert.rejects(one("select reserve(11)"), /waiting list/);
+  await login(30);
+  const offered = await one("select fest_status()");
+  assert.equal(offered.mine.offered, true);
+  assert.deepEqual(offered.mine.seats, [11]);
+  assert.equal(offered.remaining, 0);
+  assert.equal(offered.position, null);
+  assert.ok(
+    Date.parse(offered.mine.expires) - Date.parse(offered.now) >= 299000,
+  );
+  await one("select release_hold($1)", [offered.mine.id]);
+  await login(31);
+  const next = await one("select fest_status()");
+  assert.equal(next.mine.seat, 11);
+  assert.equal(next.queued, false);
+  await one("select payment_record($1,'offer')", [next.mine.id]);
+  assert.equal(
+    await one("select settle('offer','queue-payment',true)"),
+    "confirmed",
+  );
+  assert.equal((await one("select fest_status()")).sold.length, 4);
+  assert.equal(
+    await one("select settle('offer','extra-charge',true)"),
+    "refund",
+  );
+  assert.equal(
+    await one("select settle('offer','extra-charge',true)"),
+    "refund",
+  );
+  assert.equal((await one("select fest_status()")).tickets.length, 1);
+  assert.ok(await one("select refund_key_for('extra-charge')"));
+  assert.ok(
+    (await one("select array_agg(o) from recovery_batch() o")).includes(
+      "offer",
+    ),
+  );
   await db.close();
 });
 

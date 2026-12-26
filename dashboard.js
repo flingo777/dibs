@@ -14,6 +14,8 @@ function fields(r) {
     r.seat ? label(r.seat) : "—",
     r.state,
     stamp.format(new Date(r.created)),
+    r.checked ? stamp.format(new Date(r.checked)) : "",
+    r.checked_by || "",
     r.order || "",
     r.payment || "",
     ...(r.issues || []).map((i) =>
@@ -36,13 +38,15 @@ function download(rows) {
       "Seat",
       "Status",
       "Booked (IST)",
+      "Check-in (IST)",
+      "Checked by",
       "Order",
       "Payment",
       "Refunds",
     ],
     ...rows.map((r) => {
       const values = fields(r);
-      return [...values.slice(0, 6), values.slice(6).join(" / ")];
+      return [...values.slice(0, 8), values.slice(8).join(" / ")];
     }),
   ];
   const link = document.createElement("a");
@@ -55,7 +59,16 @@ function download(rows) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
-export function dashboard({ show, bind, load, manage, scan, icons }) {
+export function dashboard({
+  show,
+  bind,
+  load,
+  manage,
+  scan,
+  icons,
+  reconcile,
+  queueSize,
+}) {
   show(`<section id="dashboard">
  <div class="dashHead"><div><h2>Organizer</h2><p>Growling Loud · 20 Feb 2027</p></div>
  <button class="primary" id="openScan"><i data-lucide="scan-line"></i>Check in</button></div>
@@ -69,7 +82,7 @@ export function dashboard({ show, bind, load, manage, scan, icons }) {
  <select id="filter" aria-label="Filter bookings"><option>All states</option><option>Held</option><option>Paid</option><option>Checked in</option><option>Expired</option><option>Refunds</option></select>
  <button class="outline" id="csv"><i data-lucide="download"></i>CSV</button>
  <button id="reload" title="Refresh bookings" aria-label="Refresh bookings"><i data-lucide="rotate-ccw"></i></button></div>
- <div class="ledger"><table><thead><tr><th>Attendee</th><th>Seat</th><th>Status</th><th>Booked (IST)</th><th>Payment details</th></tr></thead><tbody id="rows"></tbody></table></div>
+ <div class="ledger"><table><thead><tr><th>Attendee</th><th>Seat</th><th>Status</th><th>Booked (IST)</th><th>Entry (IST)</th><th>Payment details</th></tr></thead><tbody id="rows"></tbody></table></div>
  <div id="updated" role="status">Loading bookings…</div></section>`);
   icons();
   const root = $("dashboard");
@@ -119,9 +132,14 @@ export function dashboard({ show, bind, load, manage, scan, icons }) {
           conflicts.map(label).join(", ") +
           ". Deselect to continue."
         : "Select seats on the map to add or remove them. The original deadline stays the same.";
+      if (queueSize())
+        $("orgHint").textContent =
+          "Students are waiting. You can release this hold, but seat changes are paused.";
       $("saveSeats").disabled =
         saving ||
+        !!queueSize() ||
         !ids.length ||
+        ids.length > 4 ||
         conflicts.length > 0 ||
         (ids.length === current.length &&
           current.every((r) => draft.has(r.seat)));
@@ -135,12 +153,18 @@ export function dashboard({ show, bind, load, manage, scan, icons }) {
         dot.title = label(id) + " · " + dot.dataset.state;
         dot.textContent = label(id);
         dot.disabled =
-          saving || (editing ? blocked(id) && !draft.has(id) : !editable(r));
+          saving ||
+          (editing && !!queueSize()) ||
+          (editing ? blocked(id) && !draft.has(id) : !editable(r));
         if (editing) dot.setAttribute("aria-pressed", String(draft.has(id)));
         dot.onclick = () => {
           if (!editing) return start(r);
           if (draft.has(id)) draft.delete(id);
-          else draft.add(id);
+          else if (draft.size < 4) draft.add(id);
+          else {
+            $("orgHint").textContent = "Maximum four tickets per account.";
+            return;
+          }
           paint();
           $("grid").children[id - 1].focus({ preventScroll: true });
         };
@@ -189,6 +213,8 @@ export function dashboard({ show, bind, load, manage, scan, icons }) {
           (state === "Refunds" ? r.issues?.length : r.state === state)) &&
         fields(r).join(" ").toLowerCase().includes(query),
     );
+    if (state === "Checked in")
+      filtered.sort((a, b) => Date.parse(b.checked) - Date.parse(a.checked));
     $("matches").textContent = filtered.length + " of " + rows.length;
     $("csv").disabled = !filtered.length;
     const body = $("rows");
@@ -205,13 +231,44 @@ export function dashboard({ show, bind, load, manage, scan, icons }) {
         edit.onclick = () => start(r);
         row.cells[2].append(edit);
       } else if (r.state === "Held") row.cells[2].textContent = "In checkout";
+      const entry = row.insertCell();
+      entry.textContent = data[4] || "—";
+      if (r.checked_by) entry.title = "Checked by " + r.checked_by;
       const detail = row.insertCell();
-      detail.textContent = data.slice(4).filter(Boolean).join("\n") || "—";
+      detail.textContent = data.slice(6).filter(Boolean).join("\n") || "—";
       if (r.issues?.length) detail.className = "issue";
+      if (
+        r.hold_id &&
+        r.order &&
+        (!r.payment || r.issues?.some((i) => i.refund_status !== "SUCCESS"))
+      ) {
+        const button = document.createElement("button");
+        button.textContent = r.issues?.length
+          ? "Recheck refund"
+          : "Verify payment";
+        button.className = "verifyOrder";
+        detail.append(button);
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            const { state } = await reconcile(r.hold_id);
+            if (!root.isConnected) return;
+            $("orgResult").textContent =
+              label(r.seat) + " · Cashfree status · " + state;
+            await refresh();
+          } catch (e) {
+            if (root.isConnected)
+              $("orgResult").textContent =
+                e.message || "Verification unavailable. Try again.";
+          } finally {
+            button.disabled = false;
+          }
+        };
+      }
     }
     if (!filtered.length) {
       const cell = body.insertRow().insertCell();
-      cell.colSpan = 5;
+      cell.colSpan = 6;
       cell.textContent = rows.length
         ? "No matching bookings"
         : "No bookings yet";
@@ -222,6 +279,9 @@ export function dashboard({ show, bind, load, manage, scan, icons }) {
     const result = await load();
     if (!root.isConnected || serial !== request) return;
     rows = result;
+    const unresolved = rows
+      .flatMap((r) => r.issues || [])
+      .filter((i) => i.refund_status !== "SUCCESS").length;
     const sold = rows.filter((r) => r.payment).length;
     const occupied = new Map(
       rows.filter((r) => r.state !== "Expired").map((r) => [r.seat, r.state]),
@@ -233,7 +293,9 @@ export function dashboard({ show, bind, load, manage, scan, icons }) {
    <div data-state="Checked in">Checked in<strong>${count("Checked in")}</strong></div>
    <div data-state="Paid">Awaiting entry<strong>${count("Paid")}</strong></div>
    <div data-state="Held">Held<strong>${count("Held")}</strong></div>
-   <div data-state="Free">Available<strong>${100 - occupied.size}</strong></div>`;
+   <div data-state="Free">Available<strong>${100 - occupied.size}</strong></div>
+   <div>Waiting list<strong>${Number(queueSize() || 0)}</strong></div>
+   <div>Open refunds<strong>${unresolved}</strong></div>`;
     paint();
     list();
     $("updated").textContent =

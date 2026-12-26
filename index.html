@@ -116,7 +116,8 @@
         </div>
         <div class="lower">
           <div class="legend">
-            <span>Available</span><span>Selected</span><span>Taken</span>
+            <span>Available</span><span>Selected</span
+            ><span id="heldCount">Held</span><span id="soldCount">Sold</span>
           </div>
           <div id="povInfo" class="surface" hidden>
             <button id="prev" aria-label="Previous available seat">
@@ -140,6 +141,7 @@
       <aside>
         <section class="event">
           <div class="banner">
+            <div class="headline">Campus Fest 2027 · Headline night</div>
             <div class="title">
               <h1>Growling Loud</h1>
               <button
@@ -150,14 +152,14 @@
                 <i data-lucide="info"></i>
               </button>
             </div>
-            <p>The Wildcards <span>·</span> Live in concert</p>
+            <p><strong>The Wildcards</strong> <span>·</span> Live in concert</p>
           </div>
           <div class="meta">
             <i data-lucide="calendar-days"></i>Sat, 20 Feb 2027
             <span>·</span> 7:00 PM
           </div>
           <div class="meta">
-            <i data-lucide="map-pin"></i>Open Air Theatre, Main Campus
+            <i data-lucide="map-pin"></i>Campus Amphitheatre, Main Campus
           </div>
         </section>
         <section class="selection" id="sheet">
@@ -169,7 +171,7 @@
           ></button>
           <div class="seatTitle">
             <h2>Your seats</h2>
-            <span id="count">Checking seats…</span>
+            <span id="count" aria-live="polite">Checking seats…</span>
           </div>
           <div id="basket" aria-live="polite"></div>
           <div id="notice" role="status" hidden></div>
