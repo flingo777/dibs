@@ -1,4 +1,4 @@
-import "./experience.js";
+import { toggleSheet } from "./experience.js";
 import { liveOverview } from "./organiser.js";
 import "@fontsource-variable/inter";
 import "@fontsource/jetbrains-mono/400.css";
@@ -133,19 +133,26 @@ function show(html) {
 }
 function fail(e) {
   if (!dialog.open) show("<h2>Unable to continue</h2>");
-  $("error").textContent = e.message || "Connection lost. Please try again.";
+  $("error").textContent = /fetch|network|offline/i.test(e.message)
+    ? "Connection interrupted. Check your network and try again."
+    : e.message || "Connection lost. Please try again.";
+  $("error").scrollIntoView({ block: "nearest" });
 }
 function bind(id, fn) {
   const el = $(id);
   el.onclick = async (e) => {
     e.preventDefault();
+    if (el.getAttribute("aria-busy") === "true") return;
     el.disabled = true;
+    el.setAttribute("aria-busy", "true");
     try {
       await fn();
     } catch (e) {
       fail(e);
     } finally {
-      el.disabled = false;
+      el.removeAttribute("aria-busy");
+      if (id === "book") renderSeat(true);
+      else el.disabled = false;
     }
   };
 }
@@ -160,6 +167,14 @@ async function refresh() {
   const s = await unwrap(db.rpc("fest_status"));
   if (serial < lastStatus) return;
   lastStatus = serial;
+  $("sheet").setAttribute("aria-busy", "false");
+  $("connection").hidden = true;
+  $("scene").removeAttribute("aria-busy");
+  $("scene").inert = false;
+  if (!$("sheet").classList.contains("collapsed")) {
+    for (const id of ["finder", "manual", "preview"]) $(id).inert = false;
+  }
+
   const previous = JSON.stringify([mine, orders, tickets, position, queued]);
   const wasHeld = active();
   mine = s.mine;
@@ -362,15 +377,18 @@ function renderSeat(keepSize = false) {
   if (lockedHold())
     basket.textContent = "Held for you · " + seatNames(mine.seats);
   else if (!chosen.size)
-    basket.textContent = !allowance()
-      ? "You have all four tickets allowed per account."
-      : position
-        ? "Stay here. The next available seat will be held for five minutes when it’s your turn."
-        : waiting()
-          ? "All seats are held or sold. Join the list for one seat."
-          : taken.length === 100
-            ? "All 100 tickets have been sold."
-            : "Pick on the map or find seats together.";
+    basket.textContent =
+      remaining == null
+        ? "Waiting for seat availability…"
+        : !allowance()
+          ? "You have all four tickets allowed per account."
+          : position
+            ? "Stay here. The next available seat will be held for five minutes when it’s your turn."
+            : waiting()
+              ? "All seats are held or sold. Join the list for one seat."
+              : taken.length === 100
+                ? "All 100 tickets have been sold."
+                : "Pick on the map or find seats together.";
   for (const id of chosen) {
     const chip = document.createElement("button");
     chip.dataset.seat = id;
@@ -453,6 +471,7 @@ function renderSeat(keepSize = false) {
       (items.length === 1 ? " ticket" : " tickets") +
       (active() && !changed() ? " held" : "")
     : "Per ticket";
+  $("pickedNames").textContent = items.length ? seatNames(items) : "";
   const amount = items.length ? total(items) : "₹199";
   if (
     $("price").textContent !== amount &&
@@ -483,10 +502,12 @@ function renderSeat(keepSize = false) {
       : "Join waiting list";
   if (!allowance() && !active()) $("action").textContent = "My tickets";
   $("book").disabled =
-    !waiting() &&
-    !!allowance() &&
-    !held &&
-    (!items.length || taken.length === 100);
+    remaining == null ||
+    $("book").getAttribute("aria-busy") === "true" ||
+    (!waiting() &&
+      !!allowance() &&
+      !held &&
+      (!items.length || taken.length === 100));
   $("hint").textContent = held
     ? "Complete your current hold first"
     : waiting()
@@ -775,6 +796,7 @@ async function ticket() {
 function renderWallet(message = "") {
   const held = active() ? mine : null;
   const prior = tickets;
+  const success = message === messages.confirmed && prior.length > 0 && !held;
   const oldPass = message === messages.confirmed ? null : $("pass")?.value;
   const status = held && results.get(held.id);
   const inReview =
@@ -783,7 +805,11 @@ function renderWallet(message = "") {
       orders.find((o) => o.id === held.id)?.issues?.length);
   let html =
     '<section id="wallet"><h2>' +
-    (held ? "Review hold" : "My tickets") +
+    (success
+      ? '<svg class="successMark" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18"/><path d="M12 20l5 5 11-11" pathLength="1"/></svg>Booking confirmed'
+      : held
+        ? "Review hold"
+        : "My tickets") +
     '</h2><p role="status" id="message"></p>';
   if (held) {
     html +=
@@ -815,8 +841,8 @@ function renderWallet(message = "") {
       (mine ? "Your hold expired. " : "") +
       (orders.length
         ? "Check any recent payment before booking again."
-        : "Select seats on the map and reserve them to start checkout.") +
-      "</p>";
+        : "Your tickets will appear here after payment.") +
+      '</p><button class="outline" id="chooseSeats">View seats</button>';
   }
   if (prior.length) {
     html +=
@@ -824,7 +850,17 @@ function renderWallet(message = "") {
   }
   html += '<div id="history"></div></section>';
   show(html);
-  $("message").textContent = message || holdMessage(status) || "";
+  $("wallet").classList.toggle("confirmed", success);
+  $("message").textContent = success
+    ? "Save your QR code for entry at Open Ground."
+    : message || holdMessage(status) || "";
+  $("message").classList.toggle("checking", message === "Checking payment…");
+  if ($("chooseSeats"))
+    $("chooseSeats").onclick = () => {
+      dialog.close();
+      toggleSheet(true);
+      $("scene").focus({ preventScroll: true });
+    };
   if ($("leaveQueue")) bind("leaveQueue", () => queueDialog(false));
   if (held) {
     if ($("pay"))
@@ -1013,10 +1049,19 @@ async function update() {
             "Refresh failed. Retry to see current bookings.";
       });
   } catch {
-    $("count").textContent = "Seat count unavailable";
+    $("sheet").setAttribute("aria-busy", "false");
+    const firstFailure = $("connection").hidden;
+    $("connection").hidden = false;
+    $("count").textContent = "Not updated";
+    if (firstFailure && $("sheet").classList.contains("collapsed"))
+      toggleSheet(true);
     $("count").classList.remove("online");
   }
 }
+bind("retry", async () => {
+  $("sheet").setAttribute("aria-busy", "true");
+  await update();
+});
 let refreshTimer;
 function queueUpdate() {
   if (document.hidden || refreshTimer) return;

@@ -24,11 +24,19 @@ setInterval(tick, 1000);
 const handle = document.getElementById("handle"),
   sheet = document.getElementById("sheet");
 let drag;
-function toggle(open) {
+export function toggleSheet(open) {
+  if (!open) sheet.scrollTop = 0;
+  handle.setAttribute(
+    "aria-label",
+    open ? "Collapse seat selection" : "Expand seat selection",
+  );
   handle.setAttribute("aria-expanded", String(open));
   sheet.classList.toggle("collapsed", !open);
+  const loading = document.getElementById("scene").hasAttribute("aria-busy");
   for (const el of sheet.children)
-    if (el !== handle && !el.classList.contains("seatTitle")) el.inert = !open;
+    if (el !== handle && !el.classList.contains("seatTitle"))
+      el.inert =
+        !open || (loading && ["finder", "manual", "preview"].includes(el.id));
   sheet.style.removeProperty("--slide");
   sheet.classList.remove("dragging");
 }
@@ -37,8 +45,9 @@ handle.onpointerdown = (e) => {
   handle.setPointerCapture(e.pointerId);
   drag = {
     start: e.clientY,
+    time: e.timeStamp,
     open: !sheet.classList.contains("collapsed"),
-    distance: sheet.offsetHeight - 54,
+    distance: sheet.offsetHeight - 60,
   };
   sheet.classList.add("dragging");
 };
@@ -54,24 +63,53 @@ handle.onpointermove = (e) => {
 handle.onpointerup = (e) => {
   if (!drag) return;
   const dy = e.clientY - drag.start;
-  toggle(Math.abs(dy) < 6 ? !drag.open : dy < 0);
+  const speed = dy / Math.max(1, e.timeStamp - drag.time);
+  toggleSheet(
+    Math.abs(dy) < 6
+      ? !drag.open
+      : Math.abs(speed) > 0.45 || Math.abs(dy) > drag.distance * 0.26
+        ? dy < 0
+        : drag.open,
+  );
   drag = null;
 };
 handle.onpointercancel = () => {
-  if (drag) toggle(drag.open);
+  if (drag) toggleSheet(drag.open);
   drag = null;
 };
 handle.onclick = (e) => {
-  if (!e.detail) toggle(sheet.classList.contains("collapsed"));
+  if (!e.detail) toggleSheet(sheet.classList.contains("collapsed"));
 };
 sheet.onfocusin = (e) => {
   if (e.target !== handle && sheet.classList.contains("collapsed"))
-    toggle(true);
+    toggleSheet(true);
 };
 
+const mobile = matchMedia("(max-width: 900px)");
+mobile.onchange = () => toggleSheet(!compact.matches);
 const compact = matchMedia("(max-width: 900px) and (max-height: 829px)");
-if (compact.matches) toggle(false);
-compact.onchange = () => toggle(!compact.matches);
+toggleSheet(!compact.matches);
+compact.onchange = () => toggleSheet(!compact.matches);
 sheet.querySelector(".seatTitle").onclick = () => {
-  if (sheet.classList.contains("collapsed")) toggle(true);
+  if (handle.offsetWidth) toggleSheet(sheet.classList.contains("collapsed"));
 };
+
+sheet.addEventListener("keydown", (e) => {
+  if (
+    e.key === "Escape" &&
+    handle.offsetWidth &&
+    !sheet.classList.contains("collapsed")
+  ) {
+    toggleSheet(false);
+    handle.focus();
+  }
+});
+
+// Notices and selected seat chips can change the drawer height while it is open.
+new ResizeObserver(() => {
+  if (sheet.offsetHeight && mobile.matches)
+    document.body.style.setProperty(
+      "--drawer-height",
+      sheet.offsetHeight + "px",
+    );
+}).observe(sheet);

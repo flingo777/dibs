@@ -88,6 +88,8 @@ export function mount(change) {
   const pop = new Float32Array(101);
   let travel = 0,
     flight = null,
+    glide = null,
+    orbitAngle = 0,
     arrivedAt = 0;
   function pulse(id) {
     if (paused) return;
@@ -137,6 +139,7 @@ export function mount(change) {
       h,
       t,
       angle: small ? 0 : angle,
+      orbitAngle: small ? 0 : orbitAngle,
       lift: small ? 0 : lift,
       zoom: small ? 1 : zoom,
       seat: previewSeat,
@@ -212,6 +215,7 @@ export function mount(change) {
     requestAnimationFrame(frame);
     const moving =
       flight ||
+      glide ||
       drag ||
       ripple.length > 0 ||
       t < activeUntil ||
@@ -241,8 +245,14 @@ export function mount(change) {
     }
     if (flight) {
       const progress = paused ? 1 : (t - flight.start) / flight.duration;
-      travel = mix(flight.from, flight.to, smooth(progress));
+      const u = clamp(progress, 0, 1);
+      travel = mix(
+        flight.from,
+        flight.to,
+        u * u * u * (10 + u * (-15 + 6 * u)),
+      );
       if (progress >= 1) {
+        if (mode === "orbit") angle = target = orbitAngle;
         flight = null;
         arrivedAt = t - 2;
       }
@@ -252,11 +262,20 @@ export function mount(change) {
     lift += (tilt - lift) * follow;
     zoom += (scale - zoom) * follow;
     const to = seats[selected - 1];
-    previewSeat.a += wrap(to.a - previewSeat.a) * follow;
-    previewSeat.id = to.id;
-    for (const key of ["radius", "y", "r"])
-      previewSeat[key] += (to[key] - previewSeat[key]) * follow;
-
+    if (glide && !paused) {
+      const progress = clamp((t - glide.start) / glide.duration, 0, 1);
+      const u = smooth(progress);
+      previewSeat.a = glide.a + wrap(to.a - glide.a) * u;
+      previewSeat.radius = mix(glide.radius, to.radius, u);
+      previewSeat.id = progress < 0.5 ? glide.id : to.id;
+      if (progress === 1) glide = null;
+    } else {
+      previewSeat.a += wrap(to.a - previewSeat.a) * follow;
+      previewSeat.id = to.id;
+      previewSeat.radius = mix(previewSeat.radius, to.radius, follow);
+    }
+    // Rebase only outside a flight to avoid a full turn across the ±π seam.
+    if (!flight && mode !== "eye") previewSeat.a = wrap(previewSeat.a);
     hits = [];
     if (
       !document.body.classList.contains("wide") &&
@@ -281,15 +300,29 @@ export function mount(change) {
   }
   function setMode(next) {
     if (next === mode) return;
+    if (next === "eye" && !canSelect(selected)) return;
+    const focusPreview =
+      mode === "eye" &&
+      previous !== "eye" &&
+      !document.querySelector("dialog").open;
     const leavingEye = mode === "eye";
     if (next === "eye" || leavingEye) {
-      previewSeat.a = wrap(previewSeat.a);
-      angle = wrap(angle);
+      if (!flight && next === "eye") {
+        orbitAngle = wrap(angle);
+        angle = 0;
+      }
+      glide = null;
+      previewSeat.a = orbitAngle + wrap(previewSeat.a - orbitAngle);
     }
     const cameraMove = mode !== "plan" && next !== "plan";
     const to = next === "eye" ? 1 : 0;
     if (cameraMove && !paused) {
-      flight = { from: travel, to, start: t, duration: 0.76 };
+      flight = {
+        from: travel,
+        to,
+        start: t,
+        duration: (to ? 0.88 : 0.68) * Math.max(0.32, Math.abs(to - travel)),
+      };
     } else {
       travel = to;
       flight = null;
@@ -299,6 +332,7 @@ export function mount(change) {
     if (mode !== "eye") previous = mode;
     mode = next;
     reset();
+    if (!flight && next === "orbit" && leavingEye) angle = target = orbitAngle;
     if (!cameraMove) {
       angle = lift = 0;
       zoom = 1;
@@ -313,6 +347,8 @@ export function mount(change) {
       (leavingEye && document.body.classList.contains("wide"))
     )
       wide();
+    if (focusPreview && !$("preview").closest(".collapsed"))
+      $("preview").focus({ preventScroll: true });
     $("preview").classList.toggle("locator", pov);
     $("preview").setAttribute(
       "aria-label",
@@ -345,7 +381,6 @@ export function mount(change) {
   const canSelect = (id) => (locked ? picks.has(id) : !taken.has(id));
   function choose(id, toggle = false) {
     if (!canSelect(id)) return;
-    selected = id;
     dirty = true;
     change(id, toggle);
   }
@@ -379,6 +414,7 @@ export function mount(change) {
     $("motion").setAttribute("aria-label", $("motion").title);
     $("motion").innerHTML = paused ? icon("M6 4L20 12 6 20Z") : pause;
     if (paused) {
+      glide = null;
       ripple.length = 0;
       pop.fill(0);
       arrivedAt = t - 2;
@@ -513,6 +549,33 @@ export function mount(change) {
   });
   requestAnimationFrame(frame);
   return (id, unavailable, chosen, held, holds = []) => {
+    if (selected !== id && !paused) {
+      const destination = seats[id - 1];
+      const distance = Math.abs(wrap(destination.a - previewSeat.a));
+      if (mode === "eye" && !flight && distance > 1.1) {
+        // Dissolve between opposite banks instead of spinning around the stage.
+        const still = document.createElement("canvas");
+        still.width = $scene.width;
+        still.height = $scene.height;
+        still.getContext("2d").drawImage($scene, 0, 0);
+        still.className = "viewStill";
+        still.setAttribute("aria-hidden", "true");
+        $scene.parentElement.querySelector(".viewStill")?.remove();
+        $scene.after(still);
+        still.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: 280,
+          easing: "ease-out",
+        }).onfinish = () => still.remove();
+        previewSeat = { ...destination };
+        glide = null;
+      } else if (!flight) {
+        glide = {
+          ...previewSeat,
+          start: t,
+          duration: mode === "eye" ? 0.42 : 0.3,
+        };
+      }
+    }
     temporary = new Set(holds);
     selected = id;
     locked = held;
@@ -528,6 +591,11 @@ export function mount(change) {
     $("viewLabel").textContent =
       (held ? "View " : picks.has(id) ? "Remove " : "Add ") + label(id);
     $("viewLabel").disabled = held || taken.has(id);
+    $("preview").disabled = !canSelect(id);
+    if (!paused && mode === "eye" && glide)
+      $("viewLabel").animate([{ opacity: 0.5 }, { opacity: 1 }], {
+        duration: 230,
+      });
     $("peek").textContent =
       mode === "eye" ? "Back to seats" : "View from " + label(id);
     $("prev").disabled = $("next").disabled = held

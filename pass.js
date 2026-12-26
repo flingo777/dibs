@@ -31,6 +31,10 @@ async function artwork(item) {
     banner = stage.screen;
   }
   const c = canvas(960, 1250);
+  // Transparent edge cuts are part of the downloaded PNG as well as the wallet.
+  c.beginPath();
+  c.roundRect(0, 0, 960, 1250, 42);
+  c.clip();
   c.fillStyle = "#fafafc";
   c.fillRect(0, 0, 960, 1250);
   function text(
@@ -55,12 +59,20 @@ async function artwork(item) {
   text("The Wildcards", 48, 436, 48, 700);
   text("20 Feb 2027  ·  7 PM IST", 48, 505, 38);
   text("Open Ground, Main Campus", 48, 560, 36);
-  c.setLineDash([12, 12]);
+  c.save();
+  c.globalCompositeOperation = "destination-out";
+  for (const x of [0, 960]) {
+    c.beginPath();
+    c.arc(x, 620, 34, 0, Math.PI * 2);
+    c.fill();
+  }
+  c.restore();
+  c.setLineDash([15, 12]);
   c.strokeStyle = "#acacb1";
   c.lineWidth = 3;
   c.beginPath();
-  c.moveTo(0, 620);
-  c.lineTo(960, 620);
+  c.moveTo(48, 620);
+  c.lineTo(912, 620);
   c.stroke();
   c.drawImage(qr, 32, 640);
   text("Seat", 554, 743, 38, 550, "#606065");
@@ -90,7 +102,8 @@ async function artwork(item) {
 }
 
 export async function renderPass(item, target, bind) {
-  target.replaceChildren();
+  target.innerHTML =
+    '<p class="checking" role="status">Preparing your ticket…</p>';
   const image = await artwork(item);
   if (!target.isConnected) return;
   const seat = label(item.seat);

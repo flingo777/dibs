@@ -56,7 +56,8 @@ try {
       : [],
     orders: mine?.order_id && !mine.ticket ? [mine] : [],
   });
-  let signal;
+  let signal,
+    availabilityFailure = false;
   await page.routeWebSocket(/.*/, (ws) => {
     ws.onMessage((m) => {
       const [join, ref, topic, event, payload] = JSON.parse(m);
@@ -133,6 +134,12 @@ try {
         },
       });
     const rpc = u.pathname.split("/").pop();
+    if (rpc === "fest_status" && availabilityFailure)
+      return r.fulfill({
+        status: 400,
+        json: { message: "Availability unavailable" },
+        headers: { "Access-Control-Allow-Origin": "*" },
+      });
     let json = status();
     if (rpc === "waitlist") {
       position = r.request().postDataJSON().joining ? 1 : null;
@@ -205,6 +212,12 @@ try {
   await expect(el("#count.online")).toHaveText("97 available");
   await expect(el("#heldCount")).toHaveText("Held 1");
   await expect(el("#soldCount")).toHaveText("Sold 2");
+  availabilityFailure = true;
+  signal();
+  await expect(el("#connection")).toBeVisible();
+  availabilityFailure = false;
+  await page.click("#retry");
+  await expect(el("#connection")).toBeHidden();
   await expect(el("#air .carrier")).toHaveCount(2);
   await page.click("#account");
   await page.click("#organiser");
@@ -227,6 +240,20 @@ try {
   await page.mouse.move(handle.x + 80, handle.y - 120, { steps: 6 });
   await page.mouse.up();
   await expect(el("#handle")).toHaveAttribute("aria-expanded", "true");
+  await expect
+    .poll(
+      async () =>
+        await el("#scene").evaluate(
+          (scene) =>
+            scene.getBoundingClientRect().bottom -
+            document.getElementById("sheet").getBoundingClientRect().top,
+        ),
+    )
+    .toBeLessThanOrEqual(1);
+  await page.click("#best");
+  await page.click(".seatTitle");
+  await expect(el("#pickedNames")).toBeVisible();
+  await expect(el("#handle")).toHaveAttribute("aria-expanded", "false");
   await page.setViewportSize({ width: 1420, height: 900 });
   await page.click("#best");
   await expect(el("#price")).toHaveText("₹398");
@@ -301,6 +328,7 @@ try {
   await expect(el("#message")).toContainText("pending");
   await expect(el("#pay")).toHaveCount(0);
   await expect(el("#qr img")).toBeVisible();
+  await expect(el("#wallet h2")).toHaveText("Booking confirmed");
   await expect(el("#qr img")).toHaveAttribute(
     "alt",
     /Open Ground, Main Campus/,
@@ -315,6 +343,8 @@ try {
       h = (canvas.height = img.naturalHeight);
     const ctx = canvas.getContext("2d");
     ctx.drawImage(img, 0, 0);
+    if (ctx.getImageData(2, 620, 1, 1).data[3] !== 0)
+      throw Error("Missing ticket notch");
     return {
       w,
       h,

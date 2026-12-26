@@ -39,6 +39,8 @@
       <section id="venue" aria-label="Choose a seat">
         <canvas
           id="scene"
+          aria-busy="true"
+          inert
           aria-label="3D venue. Drag to rotate. Use arrow keys to move, Space to toggle seats, Enter to preview, Escape to return."
           tabindex="0"
         ></canvas>
@@ -162,7 +164,7 @@
             <i data-lucide="map-pin"></i>Open Ground, Main Campus
           </div>
         </section>
-        <section class="selection" id="sheet">
+        <section class="selection" id="sheet" aria-busy="true">
           <button
             id="handle"
             aria-controls="sheet"
@@ -170,8 +172,11 @@
             aria-label="Toggle seat selection"
           ></button>
           <div class="seatTitle">
-            <h2>Your seats</h2>
+            <h2>Your seats<span id="pickedNames"></span></h2>
             <span id="count" aria-live="polite">Checking seats…</span>
+          </div>
+          <div id="connection" role="status" hidden>
+            Availability couldn’t refresh.<button id="retry">Try again</button>
           </div>
           <div id="basket" aria-live="polite"></div>
           <div id="notice" role="status" hidden></div>
@@ -213,7 +218,7 @@
             <span aria-live="polite" id="summary">Per ticket</span
             ><strong id="price">₹199</strong>
           </div>
-          <button id="book" class="primary">
+          <button id="book" class="primary" disabled>
             <span id="action">Reserve seat</span
             ><i data-lucide="arrow-right"></i>
           </button>

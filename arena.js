@@ -35,6 +35,7 @@ function disc(c, x, y, r, color) {
 function line(c, pts, color, width = 1) {
   poly(c, null, pts, color, width);
 }
+const paths = [-PI / 2, -0.72, 0.72, PI / 2, PI - 0.72, PI + 0.72];
 const lamp = "#d2f5ff";
 export function paintArena({
   c,
@@ -42,6 +43,7 @@ export function paintArena({
   h,
   t,
   angle,
+  orbitAngle,
   lift,
   zoom,
   seat,
@@ -53,26 +55,24 @@ export function paintArena({
 }) {
   if (!w || !h) return;
   const eye = q > 0.96;
-  const direction = angle + seat.a * q;
-  const camera = mix(88, seat.radius - 0.16, q);
-  const cy =
-    mix(0.6 + camera * Math.tan(0.71 + lift * 0.58), seat.y + 1.55, q) +
-    Math.sin(PI * q) * 4;
-  const pitch = mix(
+  // Keep the stage framed as the camera descends, including the last few metres.
+  const yaw = angle * q;
+  const turn = mix(q === 0 ? angle : orbitAngle, seat.a, q);
+  const camera = 88 * ((seat.radius - 0.16) / 88) ** q;
+  const elevation = mix(
     0.71 + lift * 0.58,
-    Math.atan2(seat.y + 0.3, seat.radius) + lift,
+    Math.atan2(seat.y + 0.3, seat.radius - 0.16),
     q,
   );
-  const yaw = angle * q;
-  // Orbit around the centre, then yaw from the physical position of the selected chair.
-  const turn = direction - yaw;
-  const f0 = Math.min(w / 36.4, (h - (w < 550 ? 116 : 184)) / 23.5);
+  const cy = mix(0.6, 1.25, q) + camera * Math.tan(elevation);
+  const pitch = elevation + lift * q;
+  const f0 = Math.max(
+    4,
+    Math.min(w / 36.4, (h - (w < 550 ? 116 : 184)) / 23.5),
+  );
+  const closeScale = Math.min(w * 0.74, h * 1.53) / (seat.radius - 0.16);
   const focal =
-    mix(
-      Math.max(f0, 4) * Math.hypot(88, cy - 0.6),
-      Math.min(w * 0.74, h * 1.53),
-      q,
-    ) * zoom;
+    ((f0 * (closeScale / f0) ** q * camera) / cos(elevation)) * zoom;
   const mid = mix(h * 0.5 + (w < 550 ? -3 : 5), h * 0.51, q);
   const u = sin(pitch),
     v = cos(pitch),
@@ -132,7 +132,7 @@ export function paintArena({
       y = 0;
     strip(r - 1.06, y, r + 1.06, y, j % 2 ? "#1a342a" : "#152d24");
     rim(r - 1.06, y, "#95bb9b38", Math.max(0.7, scale * 0.038));
-    for (const a of [-PI / 2, -0.72, 0.72, PI / 2, PI - 0.72, PI + 0.72]) {
+    for (const a of paths) {
       const half = 0.58 / r;
       strip(r - 1.06, y, r + 1.04, y, "#090e15", a - half, a + half, 3);
       for (let step = 0; step < 5; step++) {
@@ -148,14 +148,30 @@ export function paintArena({
   function lineIfVisible(points, col, width) {
     if (visible(points)) line(c, points, col, width);
   }
-  rim(16.45, 0, "#b0cea661", 1.3);
+  // Low LED strips follow the grass edge. Leave the six access paths clear.
+  for (const [i, start] of paths.entries()) {
+    const end = paths[i + 1] ?? paths[0] + tau;
+    const left = start + 0.042,
+      right = end - 0.042;
+    strip(16.65, 0.04, 17.14, 0.04, "#86cfeb20", left, right, 18);
+    strip(16.82, 0.07, 16.91, 0.07, "#98daf5bb", left, right, 18);
+  }
   const lightPoints = [];
   for (let i = 0; i < 120; i++) {
     const a = (i * tau) / 120;
     const [x, Y, k, d] = project(16.78, a, 0.1);
     if (d < 0.35) continue;
-    if (x >= 0 && x <= w)
-      disc(c, x, Y, Math.min(3, k * 0.053), i % 5 ? "#768faf" : lamp);
+    if (
+      x >= 0 &&
+      x <= w &&
+      !paths.some((path) => Math.abs(wrap(a - path)) < 0.04)
+    ) {
+      if (i % 3 === 0 && !small) {
+        const strength = 0.72 + 0.24 * cos(3 * a - t * 0.85);
+        halo(c, x, Y, Math.min(65, k * 1.03) * strength, "#77caff80", 0.72);
+      }
+      disc(c, x, Y, Math.min(4, k * (i % 3 ? 0.043 : 0.083)), lamp);
+    }
 
     if (i % 15 === 0) {
       const top = project(17, a, 5.9);
@@ -392,7 +408,7 @@ export function paintArena({
   c.save();
   c.globalCompositeOperation = "screen";
   for (const [i, top] of lightPoints.entries()) {
-    const a = i * 2.11 + t * 0.36;
+    const a = i * 2.11 + t * 0.36 + 0.32 * sin(t * 0.61 + i);
     const b = project(2.96, a, H),
       l = project(2.96, a - 0.43, H),
       r = project(2.96, a + 0.43, H);
