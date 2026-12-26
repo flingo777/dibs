@@ -1,3 +1,4 @@
+import "./experience.js";
 import { liveOverview } from "./organiser.js";
 import "@fontsource-variable/inter";
 import "@fontsource/jetbrains-mono/400.css";
@@ -535,7 +536,13 @@ bind("account", () => {
 });
 bind("info", () =>
   show(
-    "<h2>Growling Loud</h2><p>The Wildcards · Campus Fest 2027<br>20 Feb 2027 · 7:00–9:30 PM IST<br>Open Air Theatre, Main Campus</p><h3>At the door</h3><p>Doors open at 6:30 PM. Bring your college ID and the QR code under My tickets.</p><h3>Choosing seats</h3><p>Click a green seat to add it. Click again to remove it. Find best seats picks up to four together near the front and center. Try another cycles through alternatives. Seat previews are simulated and actual sightlines may vary.</p><h3>Checkout</h3><p>Pay within five minutes using Cashfree Sandbox. Each seat gets its own QR code.</p>",
+    `<div class="artistArt"></div><h2>The Wildcards</h2>
+    <p>The Wildcards headline Growling Loud at Campus Fest 2027. The band plays in the round, with fans on all sides of the stage.</p>
+    <h3>Saturday, 20 February · IST</h3>
+    <p>Open Air Theatre, Main Campus</p>
+    <dl class="schedule"><dt>6:30 PM</dt><dd>Doors open</dd><dt>7:00 PM</dt><dd>The Wildcards live</dd><dt>9:30 PM</dt><dd>Concert ends</dd></dl>
+    <h3>Choosing seats</h3><p>Rows A and B share the lowest tier. Each pair of rows rises one level up to I and J. Find best seats groups up to four together. Seat views are simulated.</p>
+    <h3>Tickets and entry</h3><p>Pay within five minutes using Cashfree Sandbox. Bring your college ID and the individual QR code from My tickets.</p>`,
   ),
 );
 async function payment(body, bid = mine.id) {

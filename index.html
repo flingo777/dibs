@@ -42,11 +42,57 @@
           aria-label="3D venue. Drag to rotate. Use arrow keys to move, Space to toggle seats, Enter to preview, Escape to return."
           tabindex="0"
         ></canvas>
+        <div id="air">
+          <svg class="carrier" viewBox="0 0 96 76" aria-hidden="true">
+            <defs>
+              <linearGradient id="shell" x2="0" y2="1">
+                <stop stop-color="#e1ecf8" />
+                <stop offset=".5" stop-color="#788598" />
+                <stop offset="1" stop-color="#292f39" />
+              </linearGradient>
+              <g id="drone">
+                <path
+                  d="M27 28L14 68M69 28L82 68"
+                  stroke="#91a5b9"
+                  stroke-width="1"
+                  fill="none"
+                />
+                <path
+                  d="M14 11v8l31 6h6l31-6v-8M30 26l-5 10h10m31-10 5 10H61"
+                  stroke="#768194"
+                  stroke-width="3"
+                  fill="none"
+                />
+                <path
+                  fill="url(#shell)"
+                  d="M5 9h18l-4 10H9zm68 0h18l-4 10H77zM24 16l12-6h24l12 6-6 12H30z"
+                />
+                <path fill="#0c1324" d="M32 19h32l-5 9H37z" />
+                <path stroke="#c4faff" stroke-width="3" d="M40 22h16" />
+                <g fill="#e2faff">
+                  <ellipse class="prop" cx="14" cy="7" rx="18" ry="1.6" />
+                  <ellipse class="prop" cx="82" cy="7" rx="18" ry="1.6" />
+                </g>
+                <circle cx="14" cy="17" r="2" fill="#ff785d" />
+                <circle cx="82" cy="17" r="2" fill="#73ffd9" />
+              </g>
+            </defs>
+            <use href="#drone" />
+          </svg>
+          <div
+            id="clock"
+            role="timer"
+            aria-label="Countdown to Growling Loud"
+          ></div>
+          <svg class="carrier" viewBox="0 0 96 76" aria-hidden="true">
+            <use href="#drone" />
+          </svg>
+        </div>
         <div class="controls">
           <div class="toggle">
-            <button id="orbit" aria-pressed="true">
+            <button id="orbit" aria-label="3D view" aria-pressed="true">
               <i data-lucide="box"></i>3D view</button
-            ><button id="plan" aria-pressed="false">
+            ><button id="plan" aria-label="Seat map" aria-pressed="false">
               <i data-lucide="grid-2x2"></i>Seat map
             </button>
           </div>
@@ -93,17 +139,19 @@
       </section>
       <aside>
         <section class="event">
-          <div class="title">
-            <h1>Growling Loud</h1>
-            <button
-              id="info"
-              title="Event information"
-              aria-label="Event information"
-            >
-              <i data-lucide="info"></i>
-            </button>
+          <div class="banner">
+            <div class="title">
+              <h1>Growling Loud</h1>
+              <button
+                id="info"
+                title="Artist and schedule"
+                aria-label="Artist and schedule"
+              >
+                <i data-lucide="info"></i>
+              </button>
+            </div>
+            <p>The Wildcards <span>·</span> Live in concert</p>
           </div>
-          <p>The Wildcards <span>·</span> Live in concert</p>
           <div class="meta">
             <i data-lucide="calendar-days"></i>Sat, 20 Feb 2027
             <span>·</span> 7:00 PM
@@ -112,7 +160,13 @@
             <i data-lucide="map-pin"></i>Open Air Theatre, Main Campus
           </div>
         </section>
-        <section class="selection">
+        <section class="selection" id="sheet">
+          <button
+            id="handle"
+            aria-controls="sheet"
+            aria-expanded="true"
+            aria-label="Toggle seat selection"
+          ></button>
           <div class="seatTitle">
             <h2>Your seats</h2>
             <span id="count">Checking seats…</span>

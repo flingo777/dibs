@@ -185,6 +185,19 @@ try {
   await page.goto("https://encore.test/");
   const el = (selector) => page.locator(selector);
   await expect(el("#count.online")).toHaveText("97 available");
+  await expect(el("#air .carrier")).toHaveCount(2);
+  await page.click("#info");
+  await expect(el(".schedule")).toContainText("7:00 PM");
+  await page.click("#close");
+  await page.setViewportSize({ width: 390, height: 790 });
+  await expect(el("#handle")).toHaveAttribute("aria-expanded", "false");
+  const handle = await el("#handle").boundingBox();
+  await page.mouse.move(handle.x + 80, handle.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 80, handle.y - 120, { steps: 6 });
+  await page.mouse.up();
+  await expect(el("#handle")).toHaveAttribute("aria-expanded", "true");
+  await page.setViewportSize({ width: 1420, height: 900 });
   await page.click("#best");
   await expect(el("#price")).toHaveText("₹398");
   const lost = Number(
@@ -196,7 +209,16 @@ try {
   await page.click("#best");
   await page.click("#plan");
   await page.click("#preview");
+  await expect(el("body")).toHaveClass(/wide/);
+  await page.click("#next");
+  await page.click("#prev");
   await page.click("#backView");
+  await expect(el("body")).not.toHaveClass(/wide/);
+  await expect(el("#plan")).toHaveAttribute("aria-pressed", "true");
+  await page.click("#orbit");
+  await page.click("#preview");
+  await page.keyboard.press("Escape");
+  await expect(el("#orbit")).toHaveAttribute("aria-pressed", "true");
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);

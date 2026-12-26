@@ -21,8 +21,8 @@ export function bestSeats(count, taken, current = []) {
         if (ids.some((id) => unavailable.has(id))) continue;
         // Prefer central sightlines near the front. Break ties by row, then seat.
         const center = Math.abs(xPosition(n - 1) + (count - 1) * 0.54);
-        const angle = Math.atan2(center, 5.6 + row * 1.14);
-        options.push({ ids, score: row + angle * 10 });
+        const angle = center * 0.245;
+        options.push({ ids, score: Math.floor(row / 2) + angle * 3 });
       }
     }
   }
