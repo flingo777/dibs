@@ -206,9 +206,9 @@ async function refresh() {
       : remaining + " available";
   document.title =
     active() && mine.offered
-      ? "Your seat is ready · Encore"
+      ? "Your seat is ready · Dibs"
       : position
-        ? "Waiting #" + position + " · Encore"
+        ? "Waiting #" + position + " · Dibs"
         : eventTitle;
   $("count").classList.toggle("online", live);
   $("count").title = live ? "Live availability" : "Checking periodically";

@@ -4,7 +4,7 @@ import { label } from "./seats.js";
 const calendar = [
   "BEGIN:VCALENDAR",
   "VERSION:2.0",
-  "PRODID:-//Encore//Campus Fest//EN",
+  "PRODID:-//Dibs//Campus Fest//EN",
   "BEGIN:VEVENT",
   "UID:growling-loud-20270220@encore",
   "DTSTAMP:20261226T000000Z",
@@ -50,7 +50,7 @@ function artwork(item, qr) {
   }
   c.fillStyle = "#0a0a0b";
   c.fillRect(0, 0, 960, 350);
-  text("Encore", 48, 68, 42, 750, "white");
+  text("Dibs", 48, 68, 42, 750, "white");
   text("Campus Fest 2027", 912, 65, 32, 500, "#d0d0d6", "right");
   c.drawImage(banner, 0, 90, 960, 275);
   text("The Wildcards", 48, 436, 48, 700);
@@ -78,7 +78,7 @@ function artwork(item, qr) {
   text("Doors 6:30 PM", 554, 1006, 32);
   text(item.ticket, 480, 1100, 31, 500, "#48484a", "center");
   text(
-    "Booked by " + (item.email || "Encore attendee"),
+    "Booked by " + (item.email || "Dibs attendee"),
     480,
     1160,
     30,
