@@ -68,3 +68,13 @@ Refresh the page. Organizer shows holds, expirations, payment and order IDs, ref
 ## Tradeoffs
 
 The lock serializes a short database operation for one small event. It does not guarantee strict queue order across the internet. For multiple shows use an event-specific lock and capacity. A verified account is not proof of a unique student. For a public launch restrict signups to college identities, add rate limiting and monitor provider quotas. Expired rows are retained for reconciliation. Archive them after the dispute period. There is no offline admission or automatic reconciliation of refunds initiated outside this app. The event schedule is display content and sales must be closed administratively after the fest.
+
+### Reproduce the concurrency test
+
+Use a fresh disposable **local PostgreSQL cluster** with an empty database and a role that can create test roles. This script installs a mock auth schema and the migration. It leaves test data in that cluster. Never use your Supabase database here.
+
+```sh
+EMPTY_TEST_DATABASE_URL=postgres://postgres:password@127.0.0.1:5432/postgres node scripts/race.js
+```
+
+The test submits 150 reservations through a pool of 30 connections and asserts exactly 100 successes. It then confirms a ticket and asserts exactly one admission across 150 check-ins.
