@@ -762,6 +762,8 @@ async function gate() {
     show,
     bind,
     load: () => unwrap(db.rpc("gate")),
+    manage: (bid, requested) =>
+      unwrap(db.rpc("organizer_hold", { bid, requested })),
     scan,
     icons,
   });

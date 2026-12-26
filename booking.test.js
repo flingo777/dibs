@@ -2,7 +2,7 @@ import { bestSeats, seats } from "./seats.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 test("capacity, expiry, payment and entry invariants", async () => {
   const db = new PGlite();
   await db.exec(`create role anon;create role authenticated;create role service_role;
@@ -10,20 +10,11 @@ test("capacity, expiry, payment and entry invariants", async () => {
  create function auth.uid() returns uuid language sql as $$select current_setting('test.uid')::uuid$$;
  insert into auth.users select gen_random_uuid(),n::text from generate_series(1,101)n;`);
   await db.exec(
-    readFileSync("supabase/migrations/20261226000000_booking.sql", "utf8") +
-      "\n" +
-      readFileSync("supabase/migrations/20261226010000_seats.sql", "utf8") +
-      "\n" +
-      readFileSync("supabase/migrations/20261226020000_group.sql", "utf8") +
-      "\n" +
-      readFileSync("supabase/migrations/20261226030000_live.sql", "utf8") +
-      "\n" +
-      readFileSync("supabase/migrations/20261226040000_edit.sql", "utf8") +
-      "\n" +
-      readFileSync(
-        "supabase/migrations/20261226050000_revision_filter.sql",
-        "utf8",
-      ),
+    readdirSync("supabase/migrations")
+      .filter((name) => name.endsWith(".sql"))
+      .sort()
+      .map((name) => readFileSync("supabase/migrations/" + name, "utf8"))
+      .join("\n"),
   );
   const one = async (sql, args = []) =>
     Object.values((await db.query(sql, args)).rows[0])[0];
@@ -134,7 +125,7 @@ test("capacity, expiry, payment and entry invariants", async () => {
   await one("select payment_record($1,'expiredpair')", [stale]);
   await db.exec("update fest.bookings set expires=now() where ticket is null");
   await login(1);
-  await group([8]);
+  const attendeeHold = await group([8]);
   assert.equal(
     await one("select settle('expiredpair','latepair',true)"),
     "refund",
@@ -152,6 +143,30 @@ test("capacity, expiry, payment and entry invariants", async () => {
   );
   assert.equal(late.issues[0].refund_status, "SUCCESS");
   assert.deepEqual(late.seats, [7, 8]);
+  const manage = (id, ids) =>
+    one("select organizer_hold($1,$2::integer[])", [id, ids]);
+  await login(1);
+  await assert.rejects(manage(attendeeHold, [8, 9]), /Organizer/);
+  const expiry = (await one("select fest_status()")).mine.expires;
+  await login(101);
+  await assert.rejects(manage(groupId, []), /checkout/);
+  await assert.rejects(manage(attendeeHold, [5, 8]), /taken/);
+  const edited = await manage(attendeeHold, [8, 9]);
+  await assert.rejects(manage(attendeeHold, []), /changed/);
+  assert.equal(
+    (await one("select gate()")).filter((r) => r.hold_id === edited).length,
+    2,
+  );
+  await login(1);
+  const editedHold = (await one("select fest_status()")).mine;
+  assert.deepEqual(editedHold.seats, [8, 9]);
+  assert.equal(editedHold.expires, expiry);
+  await login(101);
+  await manage(edited, []);
+  assert.ok(!(await one("select fest_status()")).taken.includes(8));
+  const checkoutHold = await group([10]);
+  await one("select payment_record($1,'checking')", [checkoutHold]);
+  await assert.rejects(manage(checkoutHold, [11]), /checkout/);
   await db.close();
 });
 

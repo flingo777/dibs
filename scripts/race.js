@@ -13,20 +13,12 @@ try {
     "create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql as $$select current_setting('test.uid')::uuid$$; insert into auth.users select gen_random_uuid(),n::text from generate_series(1,150)n;",
   );
   await pool.query(
-    fs.readFileSync("supabase/migrations/20261226000000_booking.sql", "utf8") +
-      "\n" +
-      fs.readFileSync("supabase/migrations/20261226010000_seats.sql", "utf8") +
-      "\n" +
-      fs.readFileSync("supabase/migrations/20261226020000_group.sql", "utf8") +
-      "\n" +
-      fs.readFileSync("supabase/migrations/20261226030000_live.sql", "utf8") +
-      "\n" +
-      fs.readFileSync("supabase/migrations/20261226040000_edit.sql", "utf8") +
-      "\n" +
-      fs.readFileSync(
-        "supabase/migrations/20261226050000_revision_filter.sql",
-        "utf8",
-      ),
+    fs
+      .readdirSync("supabase/migrations")
+      .filter((name) => name.endsWith(".sql"))
+      .sort()
+      .map((name) => fs.readFileSync("supabase/migrations/" + name, "utf8"))
+      .join("\n"),
   );
   const { rows } = await pool.query("select id from auth.users");
   const race = async ({ id }, q) => {

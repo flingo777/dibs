@@ -55,13 +55,16 @@ function download(rows) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
-export function dashboard({ show, bind, load, scan, icons }) {
+export function dashboard({ show, bind, load, manage, scan, icons }) {
   show(`<section id="dashboard">
  <div class="dashHead"><div><h2>Organizer</h2><p>Growling Loud · 20 Feb 2027</p></div>
  <button class="primary" id="openScan"><i data-lucide="scan-line"></i>Check in</button></div>
  <div class="overview"><div id="stats"></div>
+ <div id="editor" hidden><h3>Edit hold</h3><p id="orgOwner"></p><p id="orgSeats" aria-live="polite"></p><p id="orgHint"></p>
+ <button class="primary" id="saveSeats">Update hold</button>
+ <div class="editActions"><button id="cancelEdit">Cancel</button><button id="releaseSeats">Release hold</button></div></div>
  <div class="occupancy"><div class="stageLine">Stage</div><div id="grid"></div></div></div>
- <div class="filters"><h3>Bookings <span id="matches"></span></h3>
+ <p id="orgResult" role="status">Select a held seat to edit its group before checkout.</p><div class="filters"><h3>Bookings <span id="matches"></span></h3>
  <input type="search" id="search" aria-label="Search bookings" placeholder="Search email, seat or ID">
  <select id="filter" aria-label="Filter bookings"><option>All states</option><option>Held</option><option>Paid</option><option>Checked in</option><option>Expired</option><option>Refunds</option></select>
  <button class="outline" id="csv"><i data-lucide="download"></i>CSV</button>
@@ -73,6 +76,110 @@ export function dashboard({ show, bind, load, scan, icons }) {
   let rows = [],
     filtered = [],
     request = 0;
+  let editing = null,
+    draft = new Set(),
+    saving = false;
+  const editable = (r) => r?.state === "Held" && r.hold_id && !r.order;
+  function start(row) {
+    if (saving) return;
+    editing = row;
+    draft = new Set(
+      rows.filter((r) => r.hold_id === row.hold_id).map((r) => r.seat),
+    );
+    $("orgResult").textContent = "";
+    $("error").textContent = "";
+    paint();
+    $("editor").scrollIntoView({ block: "nearest" });
+  }
+  function paint() {
+    const occupied = new Map(
+      rows.filter((r) => r.state !== "Expired").map((r) => [r.seat, r]),
+    );
+    const current =
+      editing &&
+      rows.filter((r) => r.hold_id === editing.hold_id && editable(r));
+    if (editing && !current.length && !saving) {
+      editing = null;
+      $("orgResult").textContent =
+        "This hold changed or expired. Select a current hold.";
+    }
+    $("editor").hidden = !editing;
+    $("stats").hidden = !!editing;
+    const blocked = (id) =>
+      occupied.has(id) && occupied.get(id).hold_id !== editing?.hold_id;
+    if (editing) {
+      $("orgOwner").textContent = editing.email;
+      const ids = [...draft].sort((a, b) => a - b);
+      const conflicts = ids.filter(blocked);
+      $("orgSeats").textContent = ids.length
+        ? ids.map(label).join(", ") + " · " + money(ids.length)
+        : "Select at least one seat";
+      $("orgHint").textContent = conflicts.length
+        ? "Now unavailable: " +
+          conflicts.map(label).join(", ") +
+          ". Deselect to continue."
+        : "Select seats on the map to add or remove them. The original deadline stays the same.";
+      $("saveSeats").disabled =
+        saving ||
+        !ids.length ||
+        conflicts.length > 0 ||
+        (ids.length === current.length &&
+          current.every((r) => draft.has(r.seat)));
+      $("cancelEdit").disabled = $("releaseSeats").disabled = saving;
+    }
+    $("grid").replaceChildren(
+      ...seats.map((id) => {
+        const r = occupied.get(id);
+        const dot = document.createElement("button");
+        dot.dataset.state = r?.state || "Free";
+        dot.title = label(id) + " · " + dot.dataset.state;
+        dot.textContent = label(id);
+        dot.disabled =
+          saving || (editing ? blocked(id) && !draft.has(id) : !editable(r));
+        if (editing) dot.setAttribute("aria-pressed", String(draft.has(id)));
+        dot.onclick = () => {
+          if (!editing) return start(r);
+          if (draft.has(id)) draft.delete(id);
+          else draft.add(id);
+          paint();
+          $("grid").children[id - 1].focus({ preventScroll: true });
+        };
+        return dot;
+      }),
+    );
+  }
+  async function save(release) {
+    if (!editing || saving) return;
+    if (
+      release &&
+      !confirm("Release the entire hold for " + editing.email + "?")
+    )
+      return;
+    saving = true;
+    paint();
+    $("error").textContent = "";
+    try {
+      await manage(editing.hold_id, release ? [] : [...draft]);
+      if (!root.isConnected) return;
+      editing = null;
+      $("orgResult").textContent = release
+        ? "Hold released."
+        : "Seats updated.";
+    } finally {
+      saving = false;
+      if (root.isConnected) {
+        paint();
+        await refresh();
+      }
+    }
+  }
+  $("cancelEdit").onclick = () => {
+    editing = null;
+    $("error").textContent = "";
+    paint();
+  };
+  bind("saveSeats", () => save(false));
+  bind("releaseSeats", () => save(true));
   function list() {
     const query = $("search").value.trim().toLowerCase(),
       state = $("filter").value;
@@ -92,6 +199,12 @@ export function dashboard({ show, bind, load, scan, icons }) {
       for (const value of data.slice(0, 4))
         row.insertCell().textContent = value;
       row.cells[2].dataset.state = r.state;
+      if (editable(r)) {
+        const edit = document.createElement("button");
+        edit.textContent = "Edit seats";
+        edit.onclick = () => start(r);
+        row.cells[2].append(edit);
+      } else if (r.state === "Held") row.cells[2].textContent = "In checkout";
       const detail = row.insertCell();
       detail.textContent = data.slice(4).filter(Boolean).join("\n") || "—";
       if (r.issues?.length) detail.className = "issue";
@@ -121,15 +234,7 @@ export function dashboard({ show, bind, load, scan, icons }) {
    <div data-state="Paid">Awaiting entry<strong>${count("Paid")}</strong></div>
    <div data-state="Held">Held<strong>${count("Held")}</strong></div>
    <div data-state="Free">Available<strong>${100 - occupied.size}</strong></div>`;
-    $("grid").replaceChildren(
-      ...seats.map((id) => {
-        const dot = document.createElement("span");
-        dot.dataset.state = occupied.get(id) || "Free";
-        dot.title = label(id) + " · " + dot.dataset.state;
-        dot.textContent = label(id);
-        return dot;
-      }),
-    );
+    paint();
     list();
     $("updated").textContent =
       "Updated " +

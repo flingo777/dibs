@@ -129,6 +129,13 @@ try {
       });
     const rpc = u.pathname.split("/").pop();
     let json = status();
+    if (rpc === "organizer_hold") {
+      const { bid, requested } = r.request().postDataJSON();
+      expect(bid).toBe("hold");
+      expect(requested).toEqual([1, 2]);
+      rows.push({ ...rows.at(-1), seat: 2 });
+      json = "saved";
+    }
     if (rpc === "gate")
       json = r.request().postDataJSON()?.token
         ? { result: "Admit", email: "guest@example.org" }
@@ -244,8 +251,21 @@ try {
   await page.selectOption("#pass", { index: 1 });
   await expect(el("#qr a.primary")).toHaveAttribute("download", /\.png$/);
   await page.click("#close");
+  rows.push({
+    seat: 1,
+    hold_id: "hold",
+    state: "Held",
+    email: "other@example.org",
+    created: new Date(),
+  });
   await page.click("#desk");
-  await expect(el("#grid span")).toHaveCount(100);
+  await expect(el("#grid button")).toHaveCount(100);
+  await page.click("#grid button:first-child");
+  await page.click("#grid button:nth-child(2)");
+  await expect(el("#orgSeats")).toContainText("₹398");
+  await expect(el("#grid button:nth-child(5)")).toBeDisabled();
+  await page.click("#saveSeats");
+  await expect(el("#orgResult")).toHaveText("Seats updated.");
   await page.fill("#search", "nobody");
   await expect(el("#csv")).toBeDisabled();
   await page.fill("#search", "guest");
