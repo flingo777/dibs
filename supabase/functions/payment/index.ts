@@ -79,6 +79,8 @@ Deno.serve(async (req) => {
       }
       return reply({ ok: true });
     }
+    if (!req.headers.get("authorization")?.startsWith("Bearer "))
+      return reply({}, 401);
     const {
       data: { user },
     } = await db.auth.getUser(
@@ -119,6 +121,8 @@ Deno.serve(async (req) => {
       });
       b = await rpc("payment_record", { bid, oid: order.id });
     }
+    if (!b.order_id || Date.parse(b.expires) <= Date.now())
+      return reply({ state: "unpaid" });
     return reply({ key, order_id: b.order_id, expires: b.expires });
   } catch (e) {
     console.error((e as Error).message);

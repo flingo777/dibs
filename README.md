@@ -1,6 +1,6 @@
 # Encore · College fest ticket booking
 
-[Event page](https://flingo777.github.io/ticket_booking/) · [Razorpay Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/) · [Webhook verification](https://razorpay.com/docs/webhooks/validate-test/)
+[Event page](https://flingo.is-a.dev/ticket_booking/) · [Razorpay Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/) · [Webhook verification](https://razorpay.com/docs/webhooks/validate-test/)
 
 After Hours is a sample campus concert. The event name, date, venue, artist and entry rules are example content. The actual booking constraints are **100 general admission seats, ₹199 per ticket and five minutes per hold**. One account can have one active hold or confirmed ticket.
 
