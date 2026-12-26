@@ -145,6 +145,8 @@ try {
       rows.push({ ...rows.at(-1), seat: 2 });
       json = "saved";
     }
+    if (rpc === "fest_overview")
+      json = { sold: [5, 6, 7], held: [1], checked: 1 };
     if (rpc === "gate")
       json = r.request().postDataJSON()?.token
         ? { result: "Admit", email: "guest@example.org" }
@@ -204,8 +206,17 @@ try {
   await expect(el("#heldCount")).toHaveText("Held 1");
   await expect(el("#soldCount")).toHaveText("Sold 2");
   await expect(el("#air .carrier")).toHaveCount(2);
+  await page.click("#account");
+  await page.click("#organiser");
+  await page.fill("#password", "1234");
+  await page.click("#submit");
+  await expect(el("[data-overview] #grid button:disabled")).toHaveCount(100);
+  await expect(el("#soldPercent")).toHaveText("3%");
+  await page.click("#close");
   await page.click("#info");
   await expect(el(".schedule")).toContainText("7:00 PM");
+  await expect(el("#body")).toContainText("Open Ground, Main Campus");
+  await expect(el(".event")).toContainText("Open Ground, Main Campus");
   await page.click("#close");
   await page.setViewportSize({ width: 390, height: 790 });
   await expect(el("#handle")).toHaveAttribute("aria-expanded", "false");
@@ -290,6 +301,14 @@ try {
   await expect(el("#message")).toContainText("pending");
   await expect(el("#pay")).toHaveCount(0);
   await expect(el("#qr img")).toBeVisible();
+  await expect(el("#qr img")).toHaveAttribute(
+    "alt",
+    /Open Ground, Main Campus/,
+  );
+  const calendarLink = await el("#qr a[download$='.ics']").getAttribute("href");
+  expect(decodeURIComponent(calendarLink)).toContain(
+    "LOCATION:Open Ground\\, Main Campus",
+  );
   const qr = await el("#qr img").evaluate((img) => {
     const canvas = document.createElement("canvas");
     const w = (canvas.width = img.naturalWidth),
@@ -334,6 +353,37 @@ try {
   await expect(el("#orgResult")).toContainText("refunded");
   await expect(el("#stats")).toContainText("Open refunds0");
   await expect(el("#grid button")).toHaveCount(100);
+  await expect(el("#soldPercent")).toHaveText("3%");
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(el("#grid button")).toHaveCount(100);
+    expect(
+      await el("#grid").evaluate((grid) => {
+        const rects = [...grid.children].map((dot) =>
+          dot.getBoundingClientRect(),
+        );
+        return (
+          rects.every((r, i) =>
+            rects
+              .slice(i + 1)
+              .every((q) => Math.hypot(q.x - r.x, q.y - r.y) >= r.width - 0.5),
+          ) &&
+          grid.closest("dialog").scrollWidth <=
+            grid.closest("dialog").clientWidth + 1
+        );
+      }),
+    ).toBe(true);
+    if (process.env.CAPTURE && [390, 1440].includes(width))
+      await page.screenshot({ path: "/tmp/organizer-" + width + ".png" });
+  }
+  await page.click("#mapZoom");
+  await expect(el("#mapZoom")).toHaveAttribute("aria-pressed", "true");
+  await page.click("#mapZoom");
+  await el("#grid button:nth-child(5)").focus();
+  await page.keyboard.press("Enter");
+  await expect(el("#rows tr")).toHaveCount(1);
+  await page.selectOption("#filter", "All states");
+  await page.fill("#search", "");
   await page.click("#grid button:first-child");
   await page.click("#grid button:nth-child(2)");
   await expect(el("#orgSeats")).toContainText("₹398");

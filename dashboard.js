@@ -1,4 +1,5 @@
-import { label, seats, issueStatus } from "./seats.js";
+import { occupancy, mountOccupancy } from "./occupancy.js";
+import { label, issueStatus } from "./seats.js";
 const $ = (id) => document.getElementById(id);
 const money = (n) => "₹" + (199 * n).toLocaleString("en-IN");
 const stamp = new Intl.DateTimeFormat("en-IN", {
@@ -76,8 +77,8 @@ export function dashboard({
  <div id="editor" hidden><h3>Edit hold</h3><p id="orgOwner"></p><p id="orgSeats" aria-live="polite"></p><p id="orgHint"></p>
  <button class="primary" id="saveSeats">Update hold</button>
  <div class="editActions"><button id="cancelEdit">Cancel</button><button id="releaseSeats">Release hold</button></div></div>
- <div class="occupancy"><div class="stageLine">Stage</div><div id="grid"></div></div></div>
- <p id="orgResult" role="status">Select a held seat to edit its group before checkout.</p><div class="filters"><h3>Bookings <span id="matches"></span></h3>
+ ${occupancy}</div>
+ <p id="orgResult" role="status">Select a booked seat to find its record, or a hold to edit it.</p><div class="filters"><h3>Bookings <span id="matches"></span></h3>
  <input type="search" id="search" aria-label="Search bookings" placeholder="Search email, seat or ID">
  <select id="filter" aria-label="Filter bookings"><option>All states</option><option>Held</option><option>Paid</option><option>Checked in</option><option>Expired</option><option>Refunds</option></select>
  <button class="outline" id="csv"><i data-lucide="download"></i>CSV</button>
@@ -85,6 +86,7 @@ export function dashboard({
  <div class="ledger"><table><thead><tr><th>Attendee</th><th>Seat</th><th>Status</th><th>Booked (IST)</th><th>Entry (IST)</th><th>Payment details</th></tr></thead><tbody id="rows"></tbody></table></div>
  <div id="updated" role="status">Loading bookings…</div></section>`);
   icons();
+  const drawMap = mountOccupancy(document.getElementById("dashboard"));
   const root = $("dashboard");
   let rows = [],
     filtered = [],
@@ -145,20 +147,25 @@ export function dashboard({
           current.every((r) => draft.has(r.seat)));
       $("cancelEdit").disabled = $("releaseSeats").disabled = saving;
     }
-    $("grid").replaceChildren(
-      ...seats.map((id) => {
+    drawMap(
+      rows.filter((r) => r.payment).length,
+      (id) => occupied.get(id)?.state || "Free",
+      (dot, id) => {
         const r = occupied.get(id);
-        const dot = document.createElement("button");
-        dot.dataset.state = r?.state || "Free";
-        dot.title = label(id) + " · " + dot.dataset.state;
-        dot.textContent = label(id);
         dot.disabled =
           saving ||
           (editing && !!queueSize()) ||
-          (editing ? blocked(id) && !draft.has(id) : !editable(r));
+          (editing ? blocked(id) && !draft.has(id) : !r);
         if (editing) dot.setAttribute("aria-pressed", String(draft.has(id)));
         dot.onclick = () => {
-          if (!editing) return start(r);
+          if (!editing) {
+            if (editable(r)) return start(r);
+            $("search").value = label(id);
+            $("filter").value = r.state;
+            list();
+            $("rows").scrollIntoView({ block: "nearest" });
+            return;
+          }
           if (draft.has(id)) draft.delete(id);
           else if (draft.size < 4) draft.add(id);
           else {
@@ -168,8 +175,7 @@ export function dashboard({
           paint();
           $("grid").children[id - 1].focus({ preventScroll: true });
         };
-        return dot;
-      }),
+      },
     );
   }
   async function save(release) {
@@ -211,7 +217,9 @@ export function dashboard({
       (r) =>
         (state === "All states" ||
           (state === "Refunds" ? r.issues?.length : r.state === state)) &&
-        fields(r).join(" ").toLowerCase().includes(query),
+        (/^[a-j](10|[1-9])$/.test(query)
+          ? r.seat && label(r.seat).toLowerCase() === query
+          : fields(r).join(" ").toLowerCase().includes(query)),
     );
     if (state === "Checked in")
       filtered.sort((a, b) => Date.parse(b.checked) - Date.parse(a.checked));

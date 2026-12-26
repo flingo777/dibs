@@ -4,15 +4,14 @@ import { label, xPosition } from "./seats.js";
 const { sin, cos, PI } = Math,
   tau = 2 * PI;
 const mix = (a, b, t) => a + (b - a) * t;
-const radius = (i) => 6.9 + 2.12 * i,
-  height = (i) => 0.44 * i;
+const radius = (i) => 6.9 + 2.12 * i;
 export const seats = Array.from({ length: 100 }, (_, i) => {
   const r = Math.floor(i / 10),
     n = i % 10,
     level = Math.floor(r / 2);
-  // Opposing banks share a terrace. Aisles split each half into 3/4/3 seats.
+  // Opposing banks share a ring. Aisles split each half into 3/4/3 seats.
   const a = xPosition(n) * 0.245 + (r % 2) * PI;
-  return { id: i + 1, r, n, a, radius: radius(level), y: height(level) };
+  return { id: i + 1, r, n, a, radius: radius(level), y: 0 };
 });
 export const wrap = (a) => Math.atan2(sin(a), cos(a));
 
@@ -57,7 +56,7 @@ export function paintArena({
   const direction = angle + seat.a * q;
   const camera = mix(88, seat.radius - 0.16, q);
   const cy =
-    mix(1.4 + camera * Math.tan(0.71 + lift * 0.58), seat.y + 1.55, q) +
+    mix(0.6 + camera * Math.tan(0.71 + lift * 0.58), seat.y + 1.55, q) +
     Math.sin(PI * q) * 4;
   const pitch = mix(
     0.71 + lift * 0.58,
@@ -70,7 +69,7 @@ export function paintArena({
   const f0 = Math.min(w / 36.4, (h - (w < 550 ? 116 : 184)) / 23.5);
   const focal =
     mix(
-      Math.max(f0, 4) * Math.hypot(88, cy - 1.4),
+      Math.max(f0, 4) * Math.hypot(88, cy - 0.6),
       Math.min(w * 0.74, h * 1.53),
       q,
     ) * zoom;
@@ -121,38 +120,23 @@ export function paintArena({
   const scale = Math.max(1, f0 * zoom);
   const center = project(0, 0, 0);
   if (!eye) halo(c, w / 2, mid, scale * 21, "#51789f36", 0.72);
-  // Stepped concrete bowl, with a metal fascia on each successive floor.
-  const floor = arc(16.42, 0);
-  if (visible(floor)) poly(c, "#090c12", floor);
+  // Flat lawn with alternating mowing bands and illuminated access paths.
+  const floor = arc(18.3, 0);
+  if (visible(floor)) poly(c, "#11251e", floor);
   else {
-    c.fillStyle = "#0a0c10";
+    c.fillStyle = "#11251e";
     c.fillRect(0, Math.min(h, Math.max(0, center[1])), w, h);
   }
   for (let j = 0; j < 5; j++) {
     const r = radius(j),
-      y = height(j);
-    strip(r - 1.06, y - 0.44, r - 1.06, y, "#080a0f");
-    strip(r - 1.06, y, r + 1.06, y, j % 2 ? "#1d222b" : "#191d25");
-    rim(r - 1.06, y, "#586373", Math.max(0.7, scale * 0.038));
-    rim(r + 0.98, y, "#0a0d10", 2);
-    rim(r - 0.89, y, "#10151c", 1);
-    for (let i = 0; i < 20; i++) {
-      const a = (i * tau) / 20;
-      lineIfVisible(
-        [project(r - 0.88, a, y), project(r + 0.95, a, y)],
-        "#ffffff0c",
-      );
-    }
+      y = 0;
+    strip(r - 1.06, y, r + 1.06, y, j % 2 ? "#1a342a" : "#152d24");
+    rim(r - 1.06, y, "#95bb9b38", Math.max(0.7, scale * 0.038));
     for (const a of [-PI / 2, -0.72, 0.72, PI / 2, PI - 0.72, PI + 0.72]) {
       const half = 0.58 / r;
       strip(r - 1.06, y, r + 1.04, y, "#090e15", a - half, a + half, 3);
       for (let step = 0; step < 5; step++) {
         const rr = r - 0.96 + step * 0.42;
-        lineIfVisible(
-          [project(rr, a - half, y + 0.01), project(rr, a + half, y + 0.01)],
-          "#596170",
-          0.9,
-        );
         for (const side of [-1, 1]) {
           const [x, Y, k, d] = project(rr, a + side * half, y + 0.02);
           if (d > 0.3)
@@ -164,15 +148,11 @@ export function paintArena({
   function lineIfVisible(points, col, width) {
     if (visible(points)) line(c, points, col, width);
   }
-  strip(16.45, 1.76, 17.2, 1.76, "#292e39");
-  rim(16.45, 1.77, "#929fad", 1.3);
-  rim(17.15, 1.77, "#bacce4", 1.3);
-  strip(17.2, 1.76, 17.2, 0.72, "#0c1018", turn - PI / 2, turn + PI / 2);
-  rim(17.2, 1.72, "#566477");
+  rim(16.45, 0, "#b0cea661", 1.3);
   const lightPoints = [];
   for (let i = 0; i < 120; i++) {
     const a = (i * tau) / 120;
-    const [x, Y, k, d] = project(16.78, a, 1.86);
+    const [x, Y, k, d] = project(16.78, a, 0.1);
     if (d < 0.35) continue;
     if (x >= 0 && x <= w)
       disc(c, x, Y, Math.min(3, k * 0.053), i % 5 ? "#768faf" : lamp);
@@ -223,7 +203,7 @@ export function paintArena({
       c.beginPath();
       c.ellipse(0, width * 0.29, width * 0.56, width * 0.26, 0, 0, tau);
       c.fill();
-      // The backrest follows the radial direction of the terrace.
+      // The backrest follows the radial direction of the ring.
       const facing = Math.atan2(-sin(a), cos(a) * 0.86);
       c.rotate(facing * (1 - q));
       c.drawImage(

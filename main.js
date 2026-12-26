@@ -596,12 +596,12 @@ bind("account", () => {
 });
 bind("info", () =>
   show(
-    `<div class="artistArt"></div><h2>The Wildcards</h2>
-    <p>The Wildcards headline Growling Loud at Campus Fest 2027. The band plays in the round, with fans on all sides of the stage.</p>
+    `<h2>The Wildcards</h2>
+    <p>The Wildcards headline Growling Loud at Campus Fest 2027. The band plays outdoors, surrounded by the audience on all sides.</p>
     <h3>Saturday, 20 February · IST</h3>
-    <p>Campus Amphitheatre, Main Campus</p>
+    <p>Open Ground, Main Campus</p>
     <dl class="schedule"><dt>6:30 PM</dt><dd>Doors open</dd><dt>7:00 PM</dt><dd>The Wildcards live</dd><dt>9:30 PM</dt><dd>Concert ends</dd></dl>
-    <h3>Choosing seats</h3><p>Rows A and B share the lowest tier. Each pair of rows rises one level up to I and J. Each account can book up to four tickets. Find best seats keeps your group together. Seat views are simulated.</p>
+    <h3>Choosing seats</h3><p>All seats are on level ground. Rows A and B are closest to the stage, and I and J are farthest away. Each account can book up to four tickets. Find best seats keeps your group together. Seat views are simulated.</p>
     <h3>Tickets and entry</h3><p>Pay within five minutes using Cashfree Sandbox. Bring your college ID and the individual QR code from My tickets.</p>`,
   ),
 );

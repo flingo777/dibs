@@ -12,7 +12,7 @@ const calendar = [
   "DTSTART:20270220T133000Z",
   "DTEND:20270220T160000Z",
   "SUMMARY:Growling Loud - The Wildcards",
-  "LOCATION:Campus Amphitheatre\\, Main Campus",
+  "LOCATION:Open Ground\\, Main Campus",
   "DESCRIPTION:Doors open at 6:30 PM IST. Bring your college ID and QR ticket.",
   "END:VEVENT",
   "END:VCALENDAR",
@@ -54,7 +54,7 @@ async function artwork(item) {
   c.drawImage(banner, 366, 144, 868, 316, 0, 90, 960, 275);
   text("The Wildcards", 48, 436, 48, 700);
   text("20 Feb 2027  ·  7 PM IST", 48, 505, 38);
-  text("Campus Amphitheatre, Main Campus", 48, 560, 36);
+  text("Open Ground, Main Campus", 48, 560, 36);
   c.setLineDash([12, 12]);
   c.strokeStyle = "#acacb1";
   c.lineWidth = 3;
@@ -95,7 +95,7 @@ export async function renderPass(item, target, bind) {
   if (!target.isConnected) return;
   const seat = label(item.seat);
   const name = "Growling-Loud-" + seat + ".png";
-  target.innerHTML = `<img alt="Growling Loud, The Wildcards. Seat ${seat}, 20 Feb 2027 at 7 PM IST. Campus Amphitheatre, Main Campus. ${item.checked ? "Already checked in" : "Admit one"}. QR code for entry.">
+  target.innerHTML = `<img alt="Growling Loud, The Wildcards. Seat ${seat}, 20 Feb 2027 at 7 PM IST. Open Ground, Main Campus. ${item.checked ? "Already checked in" : "Admit one"}. QR code for entry.">
  <a class="primary" download="${name}">Save ticket for offline use</a>
  <div class="passTools"><a download="Growling-Loud.ics">Add to calendar</a><button hidden id="sharePass">Share ${seat}</button></div>
  <p>Bring your college ID. Each code allows one entry.</p>`;
