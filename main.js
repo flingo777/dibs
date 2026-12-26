@@ -77,6 +77,14 @@ dialog.onclose = stop;
 $("close").onclick = () => dialog.close();
 function show(html) {
   stop();
+  if (dialog.open && !document.body.classList.contains("paused"))
+    $("body").animate(
+      [
+        { opacity: 0.2, transform: "translateY(4px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 200, easing: "ease-out" },
+    );
   $("body").innerHTML = html;
   $("error").textContent = "";
   if (!dialog.open) dialog.showModal();
@@ -140,15 +148,24 @@ const seatNames = (ids) => ids.map(label).join(", ");
 const total = (ids) => "₹" + (ids.length * 199).toLocaleString("en-IN");
 function renderSeat() {
   const basket = $("basket");
+  const lastSeats = new Set(
+    [...basket.querySelectorAll("[data-seat]")].map((el) =>
+      Number(el.dataset.seat),
+    ),
+  );
+  const lastHeight = basket.scrollHeight;
+  const scrollPosition = basket.scrollTop;
   basket.replaceChildren();
   if (!chosen.size)
     basket.textContent =
       remaining === 0
         ? "All seats are currently taken."
-        : "Click seats to add or remove them.";
+        : "Select seats on the map or by row.";
   for (const id of chosen) {
     const chip = document.createElement("button");
+    chip.dataset.seat = id;
     chip.textContent = label(id) + " ×";
+    if (!lastSeats.has(id)) chip.classList.add("added");
     chip.setAttribute("aria-label", "Remove " + label(id));
     chip.onclick = () => focusSeat(id, true);
     basket.append(chip);
@@ -162,6 +179,8 @@ function renderSeat() {
     };
     basket.append(clear);
   }
+  basket.scrollTop =
+    basket.scrollHeight > lastHeight ? basket.scrollHeight : scrollPosition;
   const row = Math.floor((selected - 1) / 10);
   for (const el of [$("row"), $("num")]) {
     const options =
@@ -176,27 +195,51 @@ function renderSeat() {
         : seats
             .slice(row * 10, row * 10 + 10)
             .map((n) => [n, ((n - 1) % 10) + 1, taken.includes(n)]);
-    el.replaceChildren(
-      ...options.map(([value, text, disabled]) => {
-        const opt = new Option(text, value);
-        opt.disabled = disabled;
-        return opt;
-      }),
-    );
+    // Leave an open native picker intact during availability polling.
+    const signature = JSON.stringify(options);
+    if (signature !== el.dataset.options) {
+      el.dataset.options = signature;
+      el.replaceChildren(
+        ...options.map(([value, text, disabled]) => {
+          const opt = new Option(text, value);
+          opt.disabled = disabled;
+          return opt;
+        }),
+      );
+    }
     el.disabled = remaining === 0;
   }
   $("row").value = row;
   $("num").value = selected;
   $("addSeat").textContent = chosen.has(selected) ? "Remove" : "Add";
   $("addSeat").disabled = remaining === 0;
+  $("addSeat").setAttribute(
+    "aria-label",
+    $("addSeat").textContent + " seat " + label(selected),
+  );
+  $("addSeat").setAttribute("aria-pressed", String(chosen.has(selected)));
   const held = active();
   const items = held ? mine.seats : [...chosen];
   $("summary").textContent = items.length
     ? items.length +
       (items.length === 1 ? " ticket" : " tickets") +
       (held ? " held" : "")
-    : "₹199 per ticket";
-  $("price").textContent = total(items);
+    : "Per ticket";
+  const amount = items.length ? total(items) : "₹199";
+  if (
+    $("price").textContent !== amount &&
+    !document.body.classList.contains("paused")
+  ) {
+    $("price").animate(
+      [
+        { opacity: 0.2, transform: "translateY(5px)" },
+        { opacity: 1, transform: "translateY(0)" },
+      ],
+      { duration: 245, easing: "ease-out" },
+    );
+  }
+  $("price").textContent = amount;
+  $("book").classList.toggle("ready", items.length > 0);
   $("action").textContent = held
     ? "Review hold"
     : remaining === 0
@@ -207,7 +250,7 @@ function renderSeat() {
   $("book").disabled = !held && (!items.length || remaining === 0);
   $("hint").textContent = held
     ? "Complete your current hold first"
-    : "Seats held for 5 minutes at checkout";
+    : "5-minute hold at checkout";
   drawSeat(selected, taken, chosen);
 }
 $("addSeat").onclick = () => focusSeat(selected, true);
@@ -277,7 +320,7 @@ bind("account", () => {
 });
 bind("info", () =>
   show(
-    "<h2>After Hours</h2><p>The Wildcards · Campus Fest 2027<br>20 February · 7:00–9:30 PM IST<br>Open Air Theatre, Main Campus</p><p>Doors open at 6:30 PM. Bring your college ID and the QR code under My tickets.</p><p>Click each available seat to add or remove it. Open the preview to look around. The 3D theatre is a simulation. Actual sightlines may vary.</p><p>Complete Cashfree Sandbox checkout within five minutes. Each seat gets its own QR code.</p>",
+    "<h2>Growling Loud</h2><p>The Wildcards · Campus Fest 2027<br>20 Feb 2027 · 7:00–9:30 PM IST<br>Open Air Theatre, Main Campus</p><h3>At the door</h3><p>Doors open at 6:30 PM. Bring your college ID and the QR code under My tickets.</p><h3>Choosing seats</h3><p>Click a green seat to add it. Click again to remove it. Seat previews are simulated and actual sightlines may vary.</p><h3>Checkout</h3><p>Pay within five minutes using Cashfree Sandbox. Each seat gets its own QR code.</p>",
   ),
 );
 async function payment(body, bid = mine.id) {
@@ -367,9 +410,9 @@ async function ticket() {
   let html = "<h2>My tickets</h2>";
   if (held) {
     html +=
-      "<p>After Hours · " +
+      "<p class=reserved>Growling Loud · " +
       seatNames(held.seats) +
-      "</p>Time left<br><time id=timer></time><button class=primary id=pay>Pay " +
+      "</p><div class=countdown>Time left <time id=timer></time></div><button class=primary id=pay>Pay " +
       total(held.seats) +
       " · Cashfree Sandbox</button>";
     if (!held.order_id)
@@ -390,7 +433,7 @@ async function ticket() {
           (t, i) =>
             '<option value="' +
             i +
-            '">After Hours · ' +
+            '">Growling Loud · ' +
             label(t.seat) +
             (t.checked ? " · Used" : "") +
             "</option>",
@@ -428,7 +471,7 @@ async function ticket() {
       target.replaceChildren();
       const qr = await QRCode.toDataURL(item.ticket, { width: 320 });
       if (item !== prior[pass.value]) return;
-      target.innerHTML = `<p>${item.checked ? "Already checked in" : "Confirmed · ₹199"}</p><img alt="Ticket QR for ${label(item.seat)}" src="${qr}"><code>${item.ticket}</code><a class=primary download="After-Hours-${label(item.seat)}.png" href="${qr}">Download ${label(item.seat)} QR</a>`;
+      target.innerHTML = `<div class="passPaper"><div class="passTop"><span>Encore</span><strong>${label(item.seat)}</strong></div><span class="passDate">20 Feb 2027 · 7 PM IST</span><img alt="Ticket QR for ${label(item.seat)}" src="${qr}"><code>${item.ticket}</code><p>${item.checked ? "Already checked in" : "Confirmed · ₹199"}</p></div><a class=primary download="Growling-Loud-${label(item.seat)}.png" href="${qr}">Download ${label(item.seat)} QR</a>`;
     };
     await pass.onchange();
   }

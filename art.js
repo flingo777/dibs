@@ -27,12 +27,13 @@ export function poly(c, fill, points, stroke, width = 1) {
 export function makeStage() {
   const c = canvas(1600, 600);
   const wave = canvas(1280, 360);
+  const letters = wordmark();
   const base = canvas(1600, 600);
   const rect = (x, y, w, h, col) => {
     base.fillStyle = col;
     base.fillRect(x, y, w, h);
   };
-  // steel lattice, gantries, line arrays and moving heads
+  // Steel lattice, gantries and line arrays
   rect(125, 118, 1350, 352, "#0a0a0b");
   for (const y of [108, 118]) {
     rect(89, y, 1422, 6, "#1c1c20");
@@ -80,83 +81,132 @@ export function makeStage() {
     rect(x, 481 + 22 * i, 1600 - x * 2, 18, "#141417");
     rect(x, 481 + 22 * i, 1600 - x * 2, 3, "#3d3d41");
   }
-  return (t) => {
-    const bg = gradient(
-      wave,
-      0,
-      0,
-      1280,
-      0,
-      "#252529",
-      "#1d1d21",
-      "#0f0f11",
-      "#1c1c20",
-      "#2b2b2f",
-    );
-    wave.fillStyle = bg;
-    wave.fillRect(0, 0, 1280, 360);
 
-    wave.globalCompositeOperation = "lighter";
-    for (let j = 0; j < 3; j++) {
-      const g = gradient(
-        wave,
-        0,
-        0,
-        1280,
-        0,
-        ...[
-          ["#b4b4b8", "#959599", "#a5a5a9", "#c3c3c7"],
-          ["#a3a3a7", "#7a7a7e", "#9a9a9e", "#8c8c90"],
-          ["#a3a3a7", "#86868a", "#a8a8ac", "#96969a"],
-        ][j],
-      );
-      wave.strokeStyle = g;
-      for (let i = 0; i < 43; i++) {
-        const a = i / 42;
-        wave.beginPath();
-        for (let x = 0; x <= 1280; x += 8) {
-          const y =
-            175 +
-            (65 + a * 58) *
-              Math.sin(0.007 * x + t * 0.43 + j * 1.6 + a * 0.82) +
-            30 * Math.cos(0.016 * x + t + j + a * 1.8) +
-            45 * (a - 0.5);
-          wave.lineTo(x, y);
-        }
-        wave.lineWidth = i % 9 === 0 ? 2.1 : 1.1;
-        wave.globalAlpha = i % 9 === 0 ? 0.31 : 0.13;
-        wave.stroke();
-      }
+  // A continuous fabric of contour lines spans the whole LED wall.
+  // Sample a single surface, so each side panel shows a different section.
+  const panels = [
+    [150, 144, 66, 316],
+    [227, 144, 58, 316],
+    [296, 144, 57, 316],
+    [366, 144, 868, 316],
+    [1247, 144, 57, 316],
+    [1315, 144, 58, 316],
+    [1384, 144, 66, 316],
+  ];
+  const background = gradient(
+    wave,
+    0,
+    0,
+    0,
+    360,
+    "#101013",
+    "#050507",
+    "#16161a",
+  );
+  const ink = gradient(
+    wave,
+    0,
+    0,
+    1280,
+    0,
+    "#e2e2ea",
+    "#acacb4",
+    "#55555c",
+    "#28282d",
+    "#444449",
+    "#bbbbc5",
+    "#ededf5",
+  );
+  const folds = new Float32Array(161);
+  const crests = new Float32Array(161);
+  const ease = (x) => x * x * (3 - 2 * x);
+  return (t) => {
+    wave.fillStyle = background;
+    wave.fillRect(0, 0, 1280, 360);
+    const phase = t * 0.65;
+    for (let i = 0; i <= 160; i++) {
+      const u = i / 160;
+      folds[i] =
+        Math.sin(u * 8.6 + phase) * 98 + Math.cos(u * 16.8 - phase * 0.7) * 34;
+      crests[i] = Math.cos(u * 10.4 - phase * 0.85) * 128;
     }
-    wave.globalCompositeOperation = "source-over";
+    wave.strokeStyle = ink;
+    for (let j = 0; j < 76; j++) {
+      const v = j / 75;
+      const rise = ease(v);
+      wave.lineWidth = 1.45 + Math.sin(v * Math.PI) * 0.75;
+      wave.globalAlpha =
+        0.17 + 0.58 * Math.pow(0.5 + 0.5 * Math.cos(phase + v * 10), 2);
+      wave.beginPath();
+      for (let i = 0; i <= 160; i++) {
+        const u = i / 160;
+        const y =
+          174 +
+          folds[i] * (1 - rise) +
+          crests[i] * rise +
+          144 * (v - 0.5) +
+          Math.sin(u * 19.5 + phase + 4 * v) * 33 * Math.sin(v * Math.PI);
+        wave.lineTo(i * 8, y);
+      }
+      wave.stroke();
+    }
     wave.globalAlpha = 1;
     c.clearRect(0, 0, 1600, 600);
     c.drawImage(base.canvas, 0, 0);
-    c.drawImage(wave.canvas, 370, 145, 860, 314);
-    for (let x of [172, 234, 296, 1254, 1316, 1378])
-      c.drawImage(
-        wave.canvas,
-        x < 800 ? 40 : 980,
-        0,
-        220,
-        360,
-        x,
-        145,
-        50,
-        314,
-      );
-    c.fillStyle = "#18181b29";
-    for (let i = 146; i < 459; i += 4) c.fillRect(160, i, 1280, 1);
-    c.save();
-    c.textAlign = "center";
-    c.font = 'italic 900 93px "Inter Variable",sans-serif';
-    c.letterSpacing = "-3px";
-    c.wordSpacing = "16px";
-    c.fillStyle = "#ffffff";
-    c.shadowColor = "#0d0d0f";
-    c.shadowBlur = 16;
-    c.fillText("AFTER HOURS", 800, 334);
-    c.restore();
-    return c.canvas;
+    for (const [x, y, w, h] of panels)
+      c.drawImage(wave.canvas, x * 0.8, 0, w * 0.8, 360, x, y, w, h);
+    c.fillStyle = "#00000024";
+    for (let i = 146; i < 459; i += 4) c.fillRect(150, i, 1300, 1);
+    // The preview shows the projected screen without duplicating the title.
+    return {
+      screen: c.canvas,
+      addTitle: () => c.drawImage(letters, 380, 202, 840, 200),
+    };
   };
+}
+
+// Custom forward-leaning festival letters on a shared 100-unit cap height.
+function wordmark() {
+  const glyphs = {
+    G: [61, "M0 12 12 0H61V21H24V79H38V60H31V43H61V100H12L0 88Z"],
+    R: [62, "M0 0H50L61 11V51L50 62 63 100H37L26 65H24V100H0ZM24 20V45H37V20Z"],
+    O: [63, "M0 12 12 0H51L63 12V88L51 100H12L0 88ZM24 21V79H39V21Z"],
+    W: [90, "M0 0H24L27 57 36 0H55L63 57 67 0H90L79 100H54L45 56 37 100H12Z"],
+    L: [51, "M0 0H24V78H55L51 100H0Z"],
+    I: [24, "M0 0H24V100H0Z"],
+    N: [64, "M0 0H22L42 48V0H64V100H42L22 52V100H0Z"],
+    U: [62, "M0 0H24V79H38V0H62V88L50 100H12L0 88Z"],
+    D: [63, "M0 0H46L63 17V83L46 100H0ZM24 21V79H39V21Z"],
+  };
+  const title = canvas(1680, 400);
+  let x = 0;
+  const path = new Path2D();
+  for (const letter of "GROWLING LOUD") {
+    if (letter === " ") {
+      x += 23;
+      continue;
+    }
+    const [width, shape] = glyphs[letter];
+    path.addPath(new Path2D(shape), new DOMMatrix().translate(x, 0));
+    x += width + 5;
+  }
+  const scale = 1510 / (x + 16);
+  title.translate(119, 71);
+  title.transform(scale, 0, -0.49, 2.58, 0, 0);
+  title.fillStyle = gradient(
+    title,
+    0,
+    0,
+    0,
+    100,
+    "#ffffff",
+    "#f9f9fc",
+    "#c7c7cf",
+  );
+  title.lineJoin = "round";
+  title.lineWidth = 4;
+  title.strokeStyle = "#0a0a0b";
+  title.stroke(path);
+  title.fill(path, "evenodd");
+  return title.canvas;
 }

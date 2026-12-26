@@ -2,6 +2,11 @@ import { canvas, gradient, makeStage, poly } from "./art.js";
 const $ = (s) => document.getElementById(s);
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const { cos, sin } = Math;
+const mix = (a, b, k) => a + (b - a) * k;
+const smooth = (value) => {
+  const u = clamp(value, 0, 1);
+  return u * u * (3 - 2 * u);
+};
 export const label = (id) =>
   String.fromCharCode(65 + Math.floor((id - 1) / 10)) + (((id - 1) % 10) + 1);
 const seats = Array.from({ length: 100 }, (_, i) => {
@@ -11,34 +16,25 @@ const seats = Array.from({ length: 100 }, (_, i) => {
   return { r, n, id: i + 1, x, y: r * 0.19, z: 5.6 + r * 1.14 - 0.021 * x * x };
 });
 // Perspective projection in metres. The inspector and full screen share the seat camera.
-function projection(w, h, angle, lift, zoom, seat) {
-  let x,
-    y,
-    z,
-    yaw,
-    pitch,
-    fx,
-    fy,
-    cx = w / 2,
-    cy;
-  if (seat) {
-    x = seat.x;
-    y = seat.y + 1.35;
-    z = seat.z - 0.19;
-    yaw = Math.atan2(x, z) + angle;
-    pitch = Math.atan2(y - 2.65, Math.hypot(x, z)) + lift;
-    fx = fy = Math.min(w * 0.69, h * 1.18) * zoom;
-    cy = h * 0.55;
-  } else {
-    x = 24 * sin(angle);
-    z = 10 + 24 * cos(angle);
-    y = 21 + lift * 17;
-    yaw = angle;
-    pitch = Math.atan2(y - 2, 24);
-    fx = Math.min(1.51 * w, h * 2.22) * zoom;
-    fy = h * (w < 530 ? 1.8 : 2.05) * zoom;
-    cy = h * (w < 530 ? 0.584 : 0.564);
-  }
+function projection(w, h, angle, lift, zoom, seat, travel) {
+  // Descend along an arc without taking the camera through the seats.
+  const q = travel,
+    arc = 4 * q * (1 - q);
+  const x = mix(24 * sin(angle), seat.x, q);
+  const y = mix(21 + 17 * lift, seat.y + 1.35, q) + arc * 1.6;
+  const z = mix(10 + 24 * cos(angle), seat.z - 0.19, q);
+  const yaw = mix(
+    Math.atan2(x, z - 10 * (1 - q)),
+    Math.atan2(x, z) + angle,
+    smooth((q - 0.8) * 5),
+  );
+  const pitch =
+    Math.atan2(y - mix(2, 2.65, q), Math.hypot(x, z - 10 * (1 - q))) + lift * q;
+  const focal = Math.min(w * 0.69, h * 1.18);
+  const fx = mix(Math.min(1.51 * w, h * 2.22), focal, q) * zoom;
+  const fy = mix(h * (w < 530 ? 1.8 : 2.05), focal, q) * zoom;
+  const cx = w * 0.5,
+    cy = h * mix(w < 530 ? 0.584 : 0.564, 0.55, q);
   const u = sin(yaw),
     v = cos(yaw),
     s = sin(pitch),
@@ -124,6 +120,37 @@ export function mount(change) {
   let last = 0,
     t = 0,
     previewSeat = { ...seats[selected - 1] };
+  const ripple = [];
+  const emphasis = new Float32Array(101);
+  const pop = new Float32Array(101);
+  let travel = 0,
+    flight = null,
+    arrivedAt = 0;
+  function pulse(id) {
+    if (paused) return;
+    ripple.push({ from: seats[id - 1], at: t });
+    if (ripple.length > 4) ripple.shift();
+    pop[id] = 1;
+  }
+  // The wave affects the upholstery, never the underlying hit rectangles.
+  function chairMotion(id, r, n) {
+    if (paused) return 0;
+    const intro = smooth(
+      (t - arrivedAt - 0.038 * r - 0.018 * Math.abs(n - 4.5)) / 0.46,
+    );
+    let sway = 0;
+    for (const { at, from } of ripple) {
+      const delay = Math.hypot(from.r - r, from.n - n) * 0.056;
+      const u = clamp((t - at - delay) / 0.4, 0, 1);
+      sway += (sin(u * Math.PI) * 0.14) / (1 + delay * 4);
+    }
+    const phase = t * 1.4 - r * 0.57 - n * 0.28;
+    const drift =
+      0.045 *
+      Math.sin(phase) *
+      Math.pow(0.5 + 0.5 * cos(t * 0.76 - 0.4 * r), 2);
+    return (intro - 1) * 0.48 + Math.min(0.2, sway) + drift;
+  }
   function size(el) {
     const w = el.clientWidth,
       h = el.clientHeight;
@@ -139,13 +166,24 @@ export function mount(change) {
     c.setTransform(ratio, 0, 0, ratio, 0, 0);
     return [c, w, h];
   }
-  function paint(el, screen, eye, small = false) {
+  function paint(el, screen, small) {
     const [c, w, h] = size(el);
     if (!w || !h) return;
-    const pov = !!eye;
+    const flightProgress = small ? 1 : travel;
+    const rear = smooth((flightProgress - 0.4) / 0.44);
+    const pov = rear === 1;
+    const labels = 1 - smooth(flightProgress / 0.43);
     const a = small ? 0 : angle,
       b = small ? 0 : lift;
-    const p = projection(w, h, a, b, small ? 1 : zoom, eye);
+    const p = projection(
+      w,
+      h,
+      a,
+      b,
+      small ? 1 : zoom,
+      previewSeat,
+      flightProgress,
+    );
     const center = p(0, 0, 0);
 
     c.fillStyle = gradient(c, 0, 0, 0, h, "#070708", "#0c0c0e", "#050506");
@@ -288,7 +326,8 @@ export function mount(change) {
     ]);
     for (const y of [0.59])
       poly(c, null, [p(-8.47, y, z), p(8.47, y, z)], "#5d5d61", 1.2);
-    if (!pov) {
+    c.globalAlpha = labels;
+    if (labels) {
       const [x, y] = p(0, 0, 2.76);
       c.textAlign = "center";
       c.fillStyle = "#9c9ca0";
@@ -296,23 +335,29 @@ export function mount(change) {
         "500 " + clamp(w * 0.013, 9, 16) + 'px "JetBrains Mono",monospace';
       c.fillText("S T A G E", x, y);
     }
+    c.globalAlpha = 1;
     const rendered = [];
     for (const seat of seats) {
       const { x, y, z, r, n, id } = seat;
       const [u, v, d] = p(x, y + 0.52, z);
-      if (d < 0.55 || (pov && r >= eye.r)) continue;
-      const cw = pov
-        ? Math.min(w * 0.59, Math.max(2, p(x, y, z)[1] - p(x, y + 1, z)[1]))
+      if (d < 0.55) continue;
+      const rearWidth =
+        rear > 0 ? clamp(p(x, y, z)[1] - p(x, y + 1, z)[1], 2, w * 0.59) : 0;
+      const spacing = pov
+        ? 0
+        : Math.max(1, p(x, y + 0.19, z + 1.14)[1] - p(x, y, z)[1]);
+      const topWidth = pov
+        ? 0
         : Math.min(
             p(x + 0.49, y + 0.52, z)[0] - p(x - 0.49, y + 0.52, z)[0],
-            (p(x, y + 0.19, z + 1.14)[1] - p(x, y, z)[1]) * 1.17,
+            spacing * 1.27,
           );
-      const ch = pov
-        ? cw * 0.97
-        : Math.min(
-            cw * 1.03,
-            (p(x, y + 0.19, z + 1.14)[1] - p(x, y, z)[1]) * 0.98,
-          );
+      const cw = mix(topWidth, rearWidth, rear);
+      const ch = mix(
+        Math.min(topWidth * 1.03, spacing * 0.98),
+        rearWidth * 0.97,
+        rear,
+      );
       if (
         cw <= 0 ||
         ch <= 0 ||
@@ -327,28 +372,60 @@ export function mount(change) {
     rendered.sort((m, n) => n.d - m.d);
     for (const { u, v, d, cw, ch, id, r, n } of rendered) {
       const own = picks.has(id);
-      const state = taken.has(id) ? 2 : own ? 1 : hover === id ? 3 : 0;
-      if (!pov) {
-        if (n === 0 || n === 9) {
-          c.textAlign = "center";
-          c.fillStyle = "#a3a3a7";
-          c.font =
-            "500 " + clamp(cw * 0.32, 9, 15) + 'px "JetBrains Mono",monospace';
-          c.fillText(
-            String.fromCharCode(65 + r),
-            u + cw * (n === 0 ? -1.07 : 1.07),
-            v + 4,
+      const state = taken.has(id) ? 2 : own ? 1 : 0;
+      const k = emphasis[id];
+      const bump = paused ? 0 : Math.sin(pop[id] * Math.PI);
+      const flow = pov ? 0 : chairMotion(id, r, n);
+      const enter = paused
+        ? 1
+        : smooth(
+            (t - arrivedAt - 0.038 * r - 0.018 * Math.abs(n - 4.5)) / 0.46,
           );
-        }
+      const dy = -(1 - rear) * ch * (flow + 0.12 * k + 0.065 * own);
+      const grow =
+        1 + (1 - rear) * (0.06 * k + 0.13 * bump - 0.24 * (1 - enter));
+      if (labels && (n === 0 || n === 9)) {
+        c.globalAlpha = labels;
+        c.textAlign = "center";
+        c.fillStyle = "#a3a3a7";
+        c.font =
+          "500 " + clamp(cw * 0.32, 9, 15) + 'px "JetBrains Mono",monospace';
+        c.fillText(
+          String.fromCharCode(65 + r),
+          u + cw * (n === 0 ? -1.07 : 1.07),
+          v + 4,
+        );
+        c.globalAlpha = 1;
       }
-      const dy = (state === 3 || own) && !pov ? -ch * 0.05 : 0;
 
       c.save();
       c.translate(u, v + dy);
-      if (!pov) c.rotate((n - 4.5) * -0.027 + angle * 0.35);
-      c.drawImage(chairs[pov ? 4 : state], -cw * 0.5, -ch * 0.5, cw, ch);
+      c.scale(grow, grow);
+      if (!pov) {
+        c.globalAlpha = 0.22 + 0.78 * enter;
+        c.fillStyle = "#00000085";
+        c.beginPath();
+        c.ellipse(0, ch * 0.43, cw * 0.45, ch * 0.105, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+      if (!pov) {
+        c.rotate(((n - 4.5) * -0.027 + angle * 0.35) * (1 - rear));
+        c.globalAlpha *= 1 - rear;
+        c.drawImage(chairs[state], -cw * 0.5, -ch * 0.5, cw, ch);
+        if (k > 0.01 && state === 0) {
+          c.globalAlpha = k * 0.88 * (1 - rear);
+          c.drawImage(chairs[3], -cw * 0.5, -ch * 0.5, cw, ch);
+        }
+      }
+      if (rear > 0) {
+        const ahead = clamp((previewSeat.y / 0.19 - r) * 1.8, 0, 1);
+        c.globalAlpha =
+          rear * mix(1, ahead, smooth((flightProgress - 0.79) / 0.19));
+        c.drawImage(chairs[4], -cw * 0.5, -ch * 0.5, cw, ch);
+      }
       c.restore();
-      if (!pov && (state === 1 || state === 3) && cw >= 23) {
+      if (labels && (state === 1 || k > 0.5) && cw >= 23) {
+        c.globalAlpha = labels;
         c.textAlign = "center";
         c.fillStyle = "#111113";
         c.font =
@@ -356,14 +433,55 @@ export function mount(change) {
           clamp(Math.min(cw * 0.34, ch * 0.34), 8, 16) +
           'px "JetBrains Mono",monospace';
         c.fillText(label(id), u, v + dy + ch * 0.26);
+        c.globalAlpha = 1;
       }
-      if (!pov) {
+      if (!pov && !flight) {
         hits.push({ u, v, w: cw * 1.24, h: ch * 1.12, id });
       }
     }
-    if (!pov) {
+    if (labels) {
+      c.globalAlpha = labels;
       c.fillStyle = gradient(c, 0, h * 0.88, 0, h, "#0a0a0b00", "#0a0a0b");
       c.fillRect(0, h * 0.88, w, h * 0.12);
+      c.globalAlpha = 1;
+    }
+  }
+  // In first person the preview becomes a locator rather than a second copy of the stage.
+  function drawLocator() {
+    const [c, w, h] = size(mini);
+    const dx = Math.min(w / 15, h * 0.118),
+      dy = h * 0.064,
+      top = h * 0.19;
+    c.fillStyle = "#111114";
+    c.fillRect(0, 0, w, h);
+    c.beginPath();
+    c.moveTo(w / 2 - dx * 5, top - dy);
+    c.quadraticCurveTo(w / 2, top - dy * 2, w / 2 + dx * 5, top - dy);
+    c.strokeStyle = "#afb2b9";
+    c.lineWidth = 2;
+    c.stroke();
+    for (const { id, r, x } of seats) {
+      const u = w / 2 + x * dx,
+        v = top + r * dy;
+      if (id === selected) {
+        c.beginPath();
+        c.arc(u, v, dy * (1.06 + sin(t * 3) * 0.14), 0, Math.PI * 2);
+        c.strokeStyle = "#93d5ff";
+        c.lineWidth = 1.2;
+        c.stroke();
+      }
+      c.fillStyle =
+        id === selected
+          ? "#ffffff"
+          : picks.has(id)
+            ? "#93d5ff"
+            : taken.has(id)
+              ? "#323237"
+              : "#606169";
+      const s = dy * 0.67;
+      c.beginPath();
+      c.roundRect(u - s * 0.65, v - s / 2, s * 1.3, s, 1.5);
+      c.fill();
     }
   }
   function drawMap() {
@@ -371,7 +489,7 @@ export function mount(change) {
     c.fillStyle = "#0d0d0f";
     c.fillRect(0, 0, w, h);
     const gap = Math.min((h - 170) / 11, w / 15) * Math.min(zoom, 1.05);
-    const dx = Math.min((w / 14) * Math.min(zoom, 1.05), gap * 1.32);
+    const dx = Math.min((w / 14.8) * Math.min(zoom, 1.05), gap * 1.32);
     const top = h * 0.52 - gap * 4.3;
     c.textAlign = "center";
     c.font = '13px "JetBrains Mono"';
@@ -391,7 +509,11 @@ export function mount(change) {
     for (const { r, x, n, id } of seats) {
       const u = w / 2 + x * dx,
         v = top + r * gap,
-        s = Math.min(dx * 0.86, gap * 0.8);
+        s =
+          Math.min(dx * 0.86, gap * 0.8) *
+          (1 +
+            0.065 * emphasis[id] +
+            (paused ? 0 : 0.12 * sin(pop[id] * Math.PI)));
       if (n === 0) {
         c.fillStyle = "#c8c8cc";
         c.fillText(label(id)[0], w / 2 - dx * 6.8, v + 4);
@@ -417,15 +539,42 @@ export function mount(change) {
   }
   function frame(now) {
     requestAnimationFrame(frame);
+    const moving =
+      flight ||
+      drag ||
+      ripple.length > 0 ||
+      Math.abs(target - angle) +
+        Math.abs(tilt - lift) +
+        Math.abs(zoom - scale) >
+        0.002 ||
+      t - arrivedAt < 1;
     if (
       document.hidden ||
       document.querySelector("dialog").open ||
-      (!dirty && (paused || now - last < 1000 / 30))
+      (!dirty && (paused || now - last < (moving ? 15 : 32)))
     )
       return;
-    const dt = Math.min(70, now - last);
+    const dt = Math.min(90, now - last);
     last = now;
     if (!paused) t += dt / 1000;
+    while (ripple.length && t - ripple[0].at > 1.2) ripple.shift();
+    for (const { id } of seats) {
+      pop[id] = Math.max(0, pop[id] - dt / 360);
+      const hot = hover === id && !taken.has(id) ? 1 : 0;
+      emphasis[id] = mix(
+        emphasis[id],
+        hot,
+        paused ? 1 : 1 - Math.exp(-dt / 78),
+      );
+    }
+    if (flight) {
+      const progress = paused ? 1 : (t - flight.start) / flight.duration;
+      travel = mix(flight.from, flight.to, smooth(progress));
+      if (progress >= 1) {
+        flight = null;
+        arrivedAt = t - 2;
+      }
+    }
     const follow = paused ? 1 : 1 - Math.exp(-dt / 93);
     angle += (target - angle) * follow;
     lift += (tilt - lift) * follow;
@@ -433,12 +582,17 @@ export function mount(change) {
     const to = seats[selected - 1];
     for (const key of ["x", "y", "z"])
       previewSeat[key] += (to[key] - previewSeat[key]) * follow;
-    previewSeat.r = to.r;
+
     hits = [];
-    const screen = stage(t);
+    const { screen, addTitle } = stage(t);
+    if (!document.body.classList.contains("wide")) {
+      if (mode === "eye") drawLocator();
+      else paint(mini, screen, true);
+    }
+    addTitle();
     if (mode === "plan") drawMap();
-    else paint($scene, screen, mode === "eye" ? previewSeat : null);
-    paint(mini, screen, previewSeat, true);
+    else paint($scene, screen, false);
+
     dirty = false;
   }
   const resize = new ResizeObserver(() => (dirty = true));
@@ -451,15 +605,38 @@ export function mount(change) {
     dirty = true;
   }
   function setMode(next) {
+    if (next === mode) return;
+    const cameraMove = mode !== "plan" && next !== "plan";
+    const to = next === "eye" ? 1 : 0;
+    if (cameraMove && !paused) {
+      flight = { from: travel, to, start: t, duration: 0.76 };
+    } else {
+      travel = to;
+      flight = null;
+      if (next === "orbit") arrivedAt = t - 0.12;
+    }
+    hover = 0;
     if (mode !== "eye") previous = mode;
     mode = next;
     reset();
-    angle = lift = 0;
-    zoom = 1;
+    if (!cameraMove) {
+      angle = lift = 0;
+      zoom = 1;
+    }
     for (const id of ["orbit", "plan"])
       $(id).setAttribute("aria-pressed", String(mode === id));
     const pov = mode === "eye";
     $("backView").hidden = !pov;
+    $("preview").classList.toggle("locator", pov);
+    $("preview").setAttribute(
+      "aria-label",
+      pov ? "Back to all seats" : "Explore view from seat",
+    );
+    if (!paused)
+      mini.animate([{ opacity: 0.2 }, { opacity: 1 }], {
+        duration: 360,
+        easing: "ease-out",
+      });
     document.querySelector(".toggle").hidden = pov;
     $("povInfo").hidden = !pov;
     document.querySelector(".legend").hidden = pov;
@@ -471,7 +648,7 @@ export function mount(change) {
     $("peek").textContent = pov
       ? "Back to seats"
       : "View from " + label(selected);
-    if (!paused)
+    if (!paused && !cameraMove)
       $scene.animate(
         [
           { opacity: 0.4, transform: "scale(1.025)" },
@@ -513,6 +690,11 @@ export function mount(change) {
     $("motion").title = paused ? "Play animation" : "Pause animation";
     $("motion").setAttribute("aria-label", $("motion").title);
     $("motion").innerHTML = paused ? icon("M6 4L20 12 6 20Z") : pause;
+    if (paused) {
+      ripple.length = 0;
+      pop.fill(0);
+      arrivedAt = t - 2;
+    }
     document.body.classList.toggle("paused", paused);
     dirty = true;
   }
@@ -568,7 +750,7 @@ export function mount(change) {
     return best;
   }
   $scene.onpointerdown = (e) => {
-    if (!e.isPrimary || e.button !== 0) return;
+    if (!e.isPrimary || e.button !== 0 || flight) return;
     $scene.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, a: target, b: tilt, id: hit(e)?.id };
     $("tooltip").hidden = true;
@@ -654,6 +836,8 @@ export function mount(change) {
   return (id, unavailable, chosen) => {
     selected = id;
     taken = new Set(unavailable);
+    for (const seat of chosen) if (!picks.has(seat)) pulse(seat);
+    for (const seat of picks) if (!chosen.has(seat)) pop[seat] = 1;
     picks = new Set(chosen);
     dirty = true;
     $("viewLabel").textContent =

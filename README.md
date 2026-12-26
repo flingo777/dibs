@@ -4,13 +4,15 @@
 
 This version uses Cashfree Sandbox. The original club brief specifies Razorpay Test Mode, so confirm that the substitution is acceptable before submission.
 
-After Hours is a sample campus concert. The event name, date, venue, artist and entry rules are example content. The actual booking constraints are **100 assigned seats, ₹199 per ticket and five minutes per hold**. One account can have multiple tickets and one active group hold at a time.
+Growling Loud is a sample campus concert. The event name, date, venue, artist and entry rules are example content. The actual booking constraints are **100 assigned seats, ₹199 per ticket and five minutes per hold**. One account can have multiple tickets and one active group hold at a time.
 
 ## Picking a seat
 
 Drag the 3D venue to orbit, or use Seat map for a flat layout. Click any green chair to select it. Selected seats are light blue, and taken seats are gray. Click again to remove a seat. The row and seat controls move the preview, then Add or Remove changes the selection. With the canvas focused, use arrow keys to move and Space to toggle. Open the preview or press Enter to look around from the selected position. Use the arrows in that view to compare nearby seats. Escape goes back. Pause freezes ambient motion. The app also follows the system reduced motion setting.
 
 The ten rows A–J, stage dimensions, rake and aisles are illustrative. A view is a simulation without other attendees or temporary obstructions. In `venue.js`, one set of 100 world positions drives the overview, seat hit testing, and a camera at a seated eye height of 1.35 m. The renderer projects 3D points onto a Canvas 2D surface. Chair cushions, armrests, acoustic panels and the moving monochrome waves are drawn in code across `venue.js` and `art.js`. No generated photos or downloaded scene assets are used.
+
+Opening a seat preview moves the virtual camera along an arc to that row. The small preview then becomes a locator map. The rolling entrance, hover lift and ripple after selecting a seat are visual offsets. Click targets stay in place so another seat can still be picked accurately. The stage lettering uses custom vector outlines over a continuous animated mesh of lines. The checkout price shows the unit price before selection and switches to the group total when a seat is added.
 
 There is no default selection. The camera can show a seat without adding it to checkout. Reserve sends the selected integer IDs to PostgreSQL. Row A is 1–10, row B is 11–20, and so on. A unique index prevents two tickets for the same seat. The public feed lists occupied IDs without attendee details. A reservation is checked again on the server because another person can book between refreshes. The seat migration assigns older valid bookings from the centre outward and keeps their QR codes.
 
