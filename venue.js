@@ -162,6 +162,56 @@ export function mount(change) {
       }),
     });
   }
+  let mapOpened = -Infinity;
+  function drawStage(c, x, y, radius) {
+    c.save();
+    c.translate(x, y);
+    const tau = Math.PI * 2;
+    const glow = c.createRadialGradient(0, 0, 0, 0, 0, radius * 1.16);
+    glow.addColorStop(0, "#14212d");
+    glow.addColorStop(0.84, "#101923");
+    glow.addColorStop(1, "#0c0d1100");
+    c.fillStyle = glow;
+    c.fillRect(-radius * 1.16, -radius * 1.16, radius * 2.32, radius * 2.32);
+    c.lineCap = "round";
+    c.strokeStyle = "#6595b8";
+    c.lineWidth = 1.25;
+    c.beginPath();
+    c.arc(0, 0, radius, 0, tau);
+    c.stroke();
+    // Two running lights on the inner edge, clear of the front row.
+    for (const offset of [0, Math.PI]) {
+      const angle = offset + t * 0.48;
+      c.beginPath();
+      c.arc(0, 0, radius, angle - 0.67, angle);
+      c.strokeStyle = "#bce7ff";
+      c.lineWidth = clamp(radius * 0.024, 1.6, 3);
+      c.shadowColor = "#74caff";
+      c.shadowBlur = 8;
+      c.stroke();
+    }
+    c.shadowBlur = 0;
+    const unit = clamp(radius / 11, 3, 10);
+    c.fillStyle = "#95d7ff";
+    for (let i = -4; i <= 4; i++) {
+      const beat =
+        0.72 + 0.18 * sin(t * 3.6 + i * 1.7) + 0.1 * sin(t * 5.2 - i);
+      const height = unit * (1.2 + 3.3 * cos(i * 0.34) ** 2) * beat;
+      c.beginPath();
+      c.roundRect(
+        (i - 0.21) * unit,
+        -radius * 0.16 - height / 2,
+        unit * 0.42,
+        height,
+        unit * 0.21,
+      );
+      c.fill();
+    }
+    c.fillStyle = "#d6edff";
+    c.font = "600 " + clamp(radius * 0.23, 9, 16) + 'px "Inter Variable"';
+    c.fillText("STAGE", 0, radius * 0.24);
+    c.restore();
+  }
   function drawMap(locator = false) {
     const [c, w, h] = size(locator ? mini : $scene);
     const scale = locator
@@ -173,42 +223,75 @@ export function mount(change) {
     c.fillRect(0, 0, w, h);
     c.textAlign = "center";
     c.textBaseline = "middle";
-    for (const radius of [4.9, 6.9, 9.02, 11.14, 13.26, 15.38]) {
+    const elapsed = paused || locator ? Infinity : t - mapOpened;
+    const keyboard = !locator && $scene.matches(":focus-visible");
+    c.save();
+    for (let tier = 0; tier < 5; tier++) {
+      const radius = seats[tier * 20].radius;
+      c.globalAlpha = 0.32 + 0.68 * smooth((elapsed - tier * 0.052) / 0.32);
       c.beginPath();
-      c.arc(x, y, scale * radius, 0, 2 * Math.PI);
-      c.lineWidth = radius === 4.9 ? 1.6 : 1;
-      c.strokeStyle = radius === 4.9 ? "#b4ddff" : "#272c33";
+      c.arc(x, y, scale * radius, 0, Math.PI * 2);
+      c.lineWidth = 1;
+      c.strokeStyle = "#2a3038";
       c.stroke();
     }
-    c.fillStyle = "#cfeaff";
-    c.font = "600 " + Math.min(16, scale * 1.3) + 'px "Inter Variable"';
-    if (!locator) c.fillText("STAGE", x, y);
-    for (const { id, a, radius } of seats) {
+    c.globalAlpha = 1;
+    if (!locator) drawStage(c, x, y, 4.9 * scale);
+    for (const { id, a, radius, r } of seats) {
       const u = x + scale * radius * sin(a),
         v = y + scale * radius * cos(a);
       const s = scale * (locator ? 1.3 : 1.54);
+      const picked = picks.has(id);
+      const hot = locator || !canSelect(id) ? 0 : emphasis[id];
+      const reveal = smooth((elapsed - Math.floor(r / 2) * 0.052) / 0.32);
+      const bounce = locator ? 0 : sin(pop[id] * Math.PI);
+      const side = s * (0.82 + 0.18 * reveal + 0.055 * hot + 0.075 * bounce);
+      // The animation only changes the paint. The picking area stays fixed.
+      if (!locator && pop[id] > 0 && picked) {
+        const spread = s * (1.7 - 0.65 * pop[id]);
+        c.globalAlpha = pop[id] ** 2;
+        c.strokeStyle = "#a9e1ff";
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.roundRect(
+          u - spread / 2,
+          v - spread / 2,
+          spread,
+          spread,
+          spread * 0.32,
+        );
+        c.stroke();
+      }
+      c.globalAlpha = 0.45 + 0.55 * reveal;
       c.fillStyle =
         locator && id === selected
           ? "#fff"
-          : picks.has(id)
+          : picked
             ? "#93d5ff"
             : temporary.has(id)
               ? "#b46b22"
               : taken.has(id)
                 ? "#45474f"
-                : hover === id
-                  ? "#87dfa9"
-                  : "#23764d";
+                : "#23764d";
       c.beginPath();
-      c.roundRect(u - s / 2, v - s / 2, s, s, s * 0.29);
+      c.roundRect(u - side / 2, v - side / 2, side, side, side * 0.29);
       c.fill();
       if (locator) continue;
-      c.fillStyle =
-        picks.has(id) || (hover === id && !taken.has(id)) ? "#14222c" : "white";
+      if (hot > 0.01 || (keyboard && selected === id)) {
+        c.globalAlpha = keyboard && selected === id ? 1 : hot;
+        c.fillStyle = "#ffffff19";
+        c.fill();
+        c.lineWidth = 1.6;
+        c.strokeStyle = picked ? "#e4f6ff" : "#a1f3c3";
+        c.stroke();
+      }
+      c.globalAlpha = 1;
+      c.fillStyle = picked ? "#14222c" : "white";
       c.font = "550 " + clamp(s * 0.43, 8, 15) + 'px "Inter Variable"';
       c.fillText(label(id), u, v + 0.5, s * 0.94);
       hits.push({ id, u, v, w: s * 1.25, h: s * 1.25 });
     }
+    c.restore();
     c.textBaseline = "alphabetic";
   }
   function frame(now) {
@@ -331,6 +414,10 @@ export function mount(change) {
     hover = 0;
     if (mode !== "eye") previous = mode;
     mode = next;
+    if (next === "plan" && !paused) {
+      mapOpened = t;
+      activeUntil = t + 0.56;
+    }
     reset();
     if (!flight && next === "orbit" && leavingEye) angle = target = orbitAngle;
     if (!cameraMove) {
@@ -369,7 +456,7 @@ export function mount(change) {
     $("peek").textContent = pov
       ? "Back to seats"
       : "View from " + label(selected);
-    if (!paused && !cameraMove)
+    if (!paused && !cameraMove && next !== "plan")
       $scene.animate(
         [
           { opacity: 0.4, transform: "scale(1.025)" },
@@ -414,6 +501,7 @@ export function mount(change) {
     $("motion").setAttribute("aria-label", $("motion").title);
     $("motion").innerHTML = paused ? icon("M6 4L20 12 6 20Z") : pause;
     if (paused) {
+      mapOpened = -Infinity;
       glide = null;
       ripple.length = 0;
       pop.fill(0);
@@ -525,6 +613,9 @@ export function mount(change) {
   $scene.onpointerleave = () => {
     hover = 0;
     activeUntil = t + 0.4;
+    dirty = true;
+  };
+  $scene.onfocus = $scene.onblur = () => {
     dirty = true;
   };
   $scene.onkeydown = (e) => {
