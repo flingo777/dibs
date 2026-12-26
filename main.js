@@ -1,4 +1,4 @@
-import { demoDashboard } from "./organiser.js";
+import { liveOverview } from "./organiser.js";
 import "@fontsource-variable/inter";
 import "@fontsource/jetbrains-mono/400.css";
 import "./style.css";
@@ -153,7 +153,12 @@ async function refresh() {
   offset = Date.parse(s.now) - Date.now();
   remaining = s.remaining;
   $("desk").hidden = !s.staff;
-  if (!s.staff && dialog.open && ($("dashboard") || $("scan"))) dialog.close();
+  if (
+    !s.staff &&
+    dialog.open &&
+    ($("dashboard")?.hasAttribute("data-overview") === false || $("scan"))
+  )
+    dialog.close();
   taken = s.taken || [];
   $("count").textContent = remaining + " available";
   $("count").classList.toggle("online", live);
@@ -458,8 +463,8 @@ function auth(next, register = false, organiser = false) {
       : "Sign in";
   show(`<h2>${title}</h2><form>
   ${organiser ? "" : "<label>Email<input type=email required id=email autocomplete=email></label>"}
-  <label>Password<input type=password required id=password ${organiser ? 'placeholder="Demo password: 1234"' : "minlength=8"} autocomplete=${register ? "new-password" : "current-password"}></label>
-  ${organiser ? "<p>Use 1234 for sample bookings or your organiser password for live access.</p>" : ""}
+  <label>Password<input type=password required id=password ${organiser ? 'placeholder="Live overview: 1234"' : "minlength=8"} autocomplete=${register ? "new-password" : "current-password"}></label>
+  ${organiser ? "<p>Enter 1234 to view live bookings or your organiser password to manage them.</p>" : ""}
   <button class="primary" id=submit>${register ? "Create account" : "Sign in"}</button></form>
   ${!organiser && !register ? '<button class="outline" id=organiser>Are you an organiser?</button>' : ""}
   <button id=switch>${organiser ? "Back to attendee sign in" : register ? "Already registered? Sign in" : "New here? Create account"}</button>`);
@@ -471,12 +476,14 @@ function auth(next, register = false, organiser = false) {
     $("submit").disabled = true;
     try {
       if (organiser && $("password").value === "1234") {
-        return await demoDashboard({
+        refreshDesk = liveOverview({
+          load: () => unwrap(db.rpc("fest_overview")),
           show,
           bind,
           icons,
           back: () => auth(next, false, true),
         });
+        return await refreshDesk();
       }
       const credentials = {
         email: organiser

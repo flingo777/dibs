@@ -167,6 +167,10 @@ test("capacity, expiry, payment and entry invariants", async () => {
   const checkoutHold = await group([10]);
   await one("select payment_record($1,'checking')", [checkoutHold]);
   await assert.rejects(manage(checkoutHold, [11]), /checkout/);
+  await db.exec("set role anon");
+  const summary = await one("select fest_overview()");
+  assert.deepEqual(summary, { sold: [5, 6, 100], held: [10], checked: 3 });
+  await db.exec("reset role");
   await db.close();
 });
 
