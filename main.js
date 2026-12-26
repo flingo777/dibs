@@ -1,3 +1,4 @@
+import { demoDashboard } from "./organiser.js";
 import "@fontsource-variable/inter";
 import "@fontsource/jetbrains-mono/400.css";
 import "./style.css";
@@ -448,18 +449,39 @@ $("num").onchange = () => {
   renderSeat();
 };
 renderSeat();
-function auth(next, register = false) {
+function auth(next, register = false, organiser = false) {
   if (!db) throw Error("Booking service is not configured yet.");
-  show(
-    `<h2>${register ? "Create account" : "Sign in"}</h2><form><label>Email<input type=email required id=email autocomplete=email></label><label>Password<input type=password minlength=8 required id=password autocomplete=${register ? "new-password" : "current-password"}></label><button class="primary" id=submit>${register ? "Create account" : "Sign in"}</button></form><button id=switch>${register ? "Already registered? Sign in" : "New here? Create account"}</button>`,
-  );
-  bind("switch", () => auth(next, !register));
+  const title = organiser
+    ? "Organiser sign in"
+    : register
+      ? "Create account"
+      : "Sign in";
+  show(`<h2>${title}</h2><form>
+  ${organiser ? "" : "<label>Email<input type=email required id=email autocomplete=email></label>"}
+  <label>Password<input type=password required id=password ${organiser ? 'placeholder="Demo password: 1234"' : "minlength=8"} autocomplete=${register ? "new-password" : "current-password"}></label>
+  ${organiser ? "<p>Use 1234 for sample bookings or your organiser password for live access.</p>" : ""}
+  <button class="primary" id=submit>${register ? "Create account" : "Sign in"}</button></form>
+  ${!organiser && !register ? '<button class="outline" id=organiser>Are you an organiser?</button>' : ""}
+  <button id=switch>${organiser ? "Back to attendee sign in" : register ? "Already registered? Sign in" : "New here? Create account"}</button>`);
+  if ($("organiser")) bind("organiser", () => auth(next, false, true));
+  bind("switch", () => auth(next, !register && !organiser));
+  if (organiser) $("password").focus();
   document.querySelector("form").onsubmit = async (e) => {
     e.preventDefault();
     $("submit").disabled = true;
     try {
+      if (organiser && $("password").value === "1234") {
+        return await demoDashboard({
+          show,
+          bind,
+          icons,
+          back: () => auth(next, false, true),
+        });
+      }
       const credentials = {
-        email: $("email").value.trim(),
+        email: organiser
+          ? import.meta.env.VITE_ORGANIZER_EMAIL
+          : $("email").value.trim(),
         password: $("password").value,
       };
       const data = await unwrap(
@@ -477,6 +499,11 @@ function auth(next, register = false) {
       user = data.user;
       account();
       await refresh();
+      if (organiser) {
+        if ($("desk").hidden)
+          throw Error("This account does not have organiser access.");
+        return await gate();
+      }
       next ? await next() : dialog.close();
     } catch (e) {
       fail(e);
