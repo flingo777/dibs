@@ -1,3 +1,4 @@
+import { bestSeats, seats } from "./seats.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
@@ -13,7 +14,9 @@ test("capacity, expiry, payment and entry invariants", async () => {
       "\n" +
       readFileSync("supabase/migrations/20261226010000_seats.sql", "utf8") +
       "\n" +
-      readFileSync("supabase/migrations/20261226020000_group.sql", "utf8"),
+      readFileSync("supabase/migrations/20261226020000_group.sql", "utf8") +
+      "\n" +
+      readFileSync("supabase/migrations/20261226030000_live.sql", "utf8"),
   );
   const one = async (sql, args = []) =>
     Object.values((await db.query(sql, args)).rows[0])[0];
@@ -25,7 +28,18 @@ test("capacity, expiry, payment and entry invariants", async () => {
   const reserve = () => one("select reserve()");
   await login(1);
   await assert.rejects(one("select reserve(101)"), /Invalid or duplicate/);
+  const revision = () => one("select revision from public.fest_revision");
+  const initial = await revision();
   const held = await one("select reserve(45)");
+  assert.ok((await revision()) > initial);
+  assert.ok((await one("select fest_status()")).next_expiry);
+  await db.exec("set role anon");
+  await revision();
+  await assert.rejects(
+    one("update public.fest_revision set revision=1 returning revision"),
+    /permission denied/,
+  );
+  await db.exec("reset role");
   assert.equal(held, await one("select reserve(45)"));
   await assert.rejects(one("select reserve(44)"), /already have/);
   await login(2);
@@ -105,5 +119,39 @@ test("capacity, expiry, payment and entry invariants", async () => {
     (await one("select fest_status()")).taken.sort((a, b) => a - b),
     [5, 6, 8, 100],
   );
+  assert.equal((await one("select fest_status()")).orders.length, 0);
+  await login(101);
+  await one("select track_refund('latepair','ref','SUCCESS')");
+  await one("select track_refund('latepair','ref','PENDING')");
+  const late = (await one("select fest_status()")).orders.find(
+    (o) => o.id === stale,
+  );
+  assert.equal(late.issues[0].refund_status, "SUCCESS");
+  assert.deepEqual(late.seats, [7, 8]);
   await db.close();
+});
+
+test("seat finder ranks central seats, respects aisles, and wraps around", () => {
+  assert.deepEqual(bestSeats(2, []), [5, 6]);
+  assert.deepEqual(bestSeats(4, []), [4, 5, 6, 7]);
+  for (const available of [
+    [3, 4],
+    [7, 8],
+    [10, 11],
+    [20, 21],
+    [1, 3],
+  ]) {
+    assert.deepEqual(
+      bestSeats(
+        2,
+        seats.filter((id) => !available.includes(id)),
+      ),
+      [],
+    );
+  }
+  const taken = seats.filter((id) => ![2, 3, 5, 6].includes(id));
+  assert.deepEqual(bestSeats(2, taken, [5, 6]), [2, 3]);
+  assert.deepEqual(bestSeats(2, taken, [2, 3]), [5, 6]);
+  assert.deepEqual(bestSeats(1, seats), []);
+  assert.deepEqual(bestSeats(5, []), []);
 });

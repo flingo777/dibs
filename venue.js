@@ -1,3 +1,4 @@
+import { label, xPosition } from "./seats.js";
 import { canvas, gradient, makeStage, poly } from "./art.js";
 const $ = (s) => document.getElementById(s);
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
@@ -7,13 +8,15 @@ const smooth = (value) => {
   const u = clamp(value, 0, 1);
   return u * u * (3 - 2 * u);
 };
-export const label = (id) =>
-  String.fromCharCode(65 + Math.floor((id - 1) / 10)) + (((id - 1) % 10) + 1);
+const level = (r) => Number(r >= 3) + Number(r >= 7);
+const sweep = (x) => 0.044 * x * x;
+const rowDepth = (r) => 5.4 + r * 1.07 + level(r) * 0.63;
+const rowHeight = (r) => r * 0.16 + level(r) * 0.29;
 const seats = Array.from({ length: 100 }, (_, i) => {
   const r = Math.floor(i / 10),
     n = i % 10;
-  const x = (n - 4.5) * 1.08 + (n < 3 ? -0.84 : n > 6 ? 0.84 : 0);
-  return { r, n, id: i + 1, x, y: r * 0.19, z: 5.6 + r * 1.14 - 0.021 * x * x };
+  const x = xPosition(n);
+  return { r, n, id: i + 1, x, y: rowHeight(r), z: rowDepth(r) - sweep(x) };
 });
 // Perspective projection in metres. The inspector and full screen share the seat camera.
 function projection(w, h, angle, lift, zoom, seat, travel) {
@@ -30,11 +33,15 @@ function projection(w, h, angle, lift, zoom, seat, travel) {
   );
   const pitch =
     Math.atan2(y - mix(2, 2.65, q), Math.hypot(x, z - 10 * (1 - q))) + lift * q;
-  const focal = Math.min(w * 0.69, h * 1.18);
+  const focal = Math.min(
+    w * 0.69,
+    (w * Math.hypot(seat.x, seat.z)) / 10.5,
+    h * 1.18,
+  );
   const fx = mix(Math.min(1.51 * w, h * 2.22), focal, q) * zoom;
   const fy = mix(h * (w < 530 ? 1.8 : 2.05), focal, q) * zoom;
   const cx = w * 0.5,
-    cy = h * mix(w < 530 ? 0.584 : 0.564, 0.55, q);
+    cy = h * mix(w < 530 ? 0.568 : 0.555, 0.55, q);
   const u = sin(yaw),
     v = cos(yaw),
     s = sin(pitch),
@@ -105,7 +112,8 @@ export function mount(change) {
     picks = new Set(),
     hover = 0,
     mode = "orbit",
-    previous = "orbit";
+    previous = "orbit",
+    locked = false;
   const stage = makeStage();
   let angle = 0,
     lift = 0,
@@ -211,12 +219,6 @@ export function mount(change) {
         poly(c, null, [points[0], points[3]], "#212125", 1);
       }
     }
-    const floor = (x, z) => [
-      x,
-      Math.max(0, (z + 0.021 * x * x - 5.6) * 0.167),
-      z,
-    ];
-    const pt = (x, z) => p(...floor(x, z));
     const ground = [
       p(-40, 0, -0.6),
       p(40, 0, -0.6),
@@ -229,66 +231,97 @@ export function mount(change) {
       ground,
     );
 
-    // Side aisles and reflected edge lights
-    for (const sign of [-1, 1]) {
-      for (let i = 0; i < 14; i++) {
-        const z = i * 1.14 + 2;
-        const path = [];
-        for (let j = -6; j <= 6; j += 0.5) path.push(pt(j, z - 0.021 * j * j));
-        if (sign === 1) poly(c, null, path, "#b2b2b60e", 1);
-        for (const x of [2.94]) {
-          if (z < 4) continue;
-          const at = (j, k) => pt(j * sign, z + k - 0.021 * j * j);
-          poly(c, "#0e0e10", [
-            at(x - 0.33, 0),
-            at(x + 0.33, 0),
-            at(x + 0.33, 0.98),
-            at(x - 0.33, 0.98),
-          ]);
-          for (const k of [0.04, 0.58])
-            poly(
-              c,
-              null,
-              [at(x - 0.26, k), at(x + 0.26, k)],
-              "#404044",
-              Math.max(1, w / 740),
-            );
+    // Three curved terraces. Each riser follows the same arc as the chair centres.
+    if (!pov) {
+      c.globalAlpha = 1 - rear;
+      for (let row = 0; row < 10; row++) {
+        const y = rowHeight(row),
+          z = rowDepth(row);
+        const at = (x, offset, height = 0) =>
+          p(x, y + height, z + offset - sweep(x));
+        const arc = (offset, height = 0) =>
+          Array.from({ length: 33 }, (_, j) =>
+            at((j - 16) * 0.45, offset, height),
+          );
+        const landing = row === 3 || row === 7;
+        const front = landing ? -1.16 : -0.53;
+        const back = arc(0.54);
+        poly(c, "#0a0b0f", [
+          ...arc(front, -(landing ? 0.45 : 0.16)),
+          ...arc(front).reverse(),
+        ]);
+        poly(
+          c,
+          gradient(c, 0, at(0, front)[1], 0, back[16][1], "#1b1c21", "#111216"),
+          [...arc(front), ...back.reverse()],
+        );
+        poly(
+          c,
+          null,
+          arc(front),
+          landing ? "#798594" : "#36373c",
+          landing ? 1.4 : 0.8,
+        );
+        if (landing) poly(c, null, arc(-0.64), "#474b54", 1);
+        for (const side of [-1, 1]) {
+          const point = (x, d) => at(x * side, d);
+          for (const [left, right] of [
+            [2.27, 2.9],
+            [6.26, 7.17],
+          ]) {
+            poly(c, "#111116", [
+              point(left, front),
+              point(right, front),
+              point(right, 0.54),
+              point(left, 0.54),
+            ]);
+            for (const d of [-0.4, 0.13]) {
+              poly(c, null, [point(left, d), point(right, d)], "#51515b", 1);
+              poly(
+                c,
+                null,
+                [point(left + 0.09, d), point(left + 0.29, d)],
+                "#f3cea0",
+                Math.max(1, w / 630),
+              );
+            }
+          }
+          poly(
+            c,
+            null,
+            [point(7.15, front), point(7.15, 0.54)],
+            "#858793",
+            1.2,
+          );
         }
       }
-      for (const edge of [7.48]) {
-        const edgePath = [];
-        for (let j = 0; j <= 18; j++) edgePath.push(pt(edge * sign, j));
-        poly(c, null, edgePath, "#353539", 1);
-      }
+      c.globalAlpha = 1;
     }
-    // Warp the LED/truss artwork across the stage plane in vertical strips.
-    const top = 5.08;
-    const l = p(-8.4, top, 0),
-      r = p(8.4, top, 0);
-    if (r[0] > l[0]) {
-      const straight = Math.abs(l[2] - r[2]) < 0.015;
-      if (straight) {
-        const [x, y] = p(-8.4, 0.2, 0);
-        c.drawImage(screen, x, l[1], w - 2 * x, y - l[1]);
-      }
-      const slices = straight ? 0 : Math.min(590, Math.ceil(w * 0.53));
+    // A straight centre wall and two LED wings turned in toward the audience.
+    function wall(start, end, depthA, depthB, source, width) {
+      const at = (u, y) => p(mix(start, end, u), y, mix(depthA, depthB, u));
+      const slices =
+        Math.abs(at(0, 5)[2] - at(1, 5)[2]) < 0.015
+          ? 1
+          : Math.ceil(width * 0.28);
       for (let i = 0; i < slices; i++) {
-        const X = (i * 16.8) / slices - 8.4,
-          L = p(X, top, 0),
-          R = p(X + 16.8 / slices, top, 0),
-          B = p(X, 0.2, 0);
+        const u = i / slices,
+          v = (i + 1) / slices;
+        const L = at(u, 5.38),
+          R = at(v, 5.38),
+          B = at(u, 0.23),
+          BR = at(v, 0.23);
         if (
-          (R[0] < 0 && B[0] < 0) ||
+          (R[0] < 0 && BR[0] < 0) ||
           (L[0] > w && B[0] > w) ||
           L[2] < 0.1 ||
           R[0] <= L[0]
         )
           continue;
-        const BR = p(X + 16.8 / slices, 0.2, 0);
         const dx = (R[0] - L[0] + BR[0] - B[0]) * 0.5;
         c.save();
         c.transform(
-          dx + 0.55,
+          dx + 0.5,
           R[1] - L[1],
           B[0] - L[0],
           B[1] - L[1],
@@ -297,9 +330,9 @@ export function mount(change) {
         );
         c.drawImage(
           screen,
-          (i * 1600) / slices,
+          source + u * width,
           0,
-          1600 / slices,
+          width / slices,
           600,
           0,
           0,
@@ -309,36 +342,110 @@ export function mount(change) {
         c.restore();
       }
     }
-    // Raised apron and inlaid stage lights
-    const z = 1.1;
-    poly(
-      c,
-      gradient(c, 0, center[1] - 30, 0, center[1] + 45, "#27272b", "#111113"),
-      [
-        p(-8.48, 0.59, 0),
-        p(8.48, 0.59, 0),
-        p(8.48, 0.59, z),
-        p(-8.48, 0.59, z),
-      ],
-    );
-    poly(c, "#0b0b0d", [
-      p(-8.48, 0.59, z),
-      p(8.48, 0.59, z),
-      p(8.48, 0, z),
-      p(-8.48, 0, z),
-    ]);
-    for (const y of [0.59])
-      poly(c, null, [p(-8.47, y, z), p(8.47, y, z)], "#5d5d61", 1.2);
-    c.globalAlpha = labels;
-    if (labels) {
-      const [x, y] = p(0, 0, 2.76);
-      c.textAlign = "center";
-      c.fillStyle = "#9c9ca0";
-      c.font =
-        "500 " + clamp(w * 0.013, 9, 16) + 'px "JetBrains Mono",monospace';
-      c.fillText("S T A G E", x, y);
+    wall(-4.95, 4.95, 0, 0, 360, 880);
+    wall(-8.55, -4.95, 1.65, 0, 0, 360);
+    wall(4.95, 8.55, 0, 1.65, 1240, 360);
+    // Cantilevered platform, projecting catwalk and two illuminated steps.
+    const apron = [
+      [-8.2, 1.75],
+      [-6.4, 2.12],
+      [-2.55, 1.24],
+      [-1.85, 2.95],
+      [-1.25, 3.4],
+      [1.25, 3.4],
+      [1.85, 2.95],
+      [2.55, 1.24],
+      [6.4, 2.12],
+      [8.2, 1.75],
+    ];
+    for (let i = 0; i < 3; i++) {
+      const y = 0.24 * (i + 1);
+      const edge = (height) =>
+        apron.map(([x, z]) => p(x, height, z + 0.17 * (2 - i)));
+      const path = edge(y);
+      poly(c, "#08090c", [...path, ...edge(y - 0.24).reverse()]);
+      poly(
+        c,
+        gradient(
+          c,
+          0,
+          center[1] - 35,
+          0,
+          center[1] + 80,
+          "#383d48",
+          "#15171e",
+          "#252a34",
+        ),
+        [p(-8.2, y, 0), ...path, p(8.2, y, 0)],
+      );
+      poly(
+        c,
+        null,
+        path,
+        i === 2 ? "#d7eeff" : "#748395",
+        i === 2 ? 1.5 : 0.85,
+      );
     }
-    c.globalAlpha = 1;
+    // Project the light rig and the pools on the apron from fixed world positions.
+    c.save();
+    c.globalCompositeOperation = "screen";
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 4; i++) {
+        const [x, y] = p(side * (3.65 + i * 1.18), 4.76, 0.35 + i * 0.34);
+        const target = side * (0.55 + i * 1.73 + 0.32 * sin(t * 0.43 + i));
+        const [u, v] = p(target, 0.73, i < 1 ? 2.55 : 1);
+        const radius = Math.abs(
+          p(target + 0.9, 0.73, 1)[0] - p(target, 0.73, 1)[0],
+        );
+        if (v <= y || !radius || radius > w) continue;
+        const beam = gradient(
+          c,
+          x,
+          y,
+          u,
+          v,
+          "#c9e5ff77",
+          "#9acfff20",
+          "#93caff05",
+          "#97caff18",
+        );
+        poly(c, beam, [
+          [x - 1, y],
+          [x + 1, y],
+          [u + radius, v],
+          [u - radius, v],
+        ]);
+        for (const [a, b, rx, ry, color] of [
+          [x, y, radius * 0.44, radius * 0.39, "#b7daff80"],
+          [u, v, radius * 1.3, radius * 0.31, "#afdbff42"],
+        ]) {
+          c.save();
+          c.translate(a, b);
+          c.scale(rx, ry);
+          const glow = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+          glow.addColorStop(0, color);
+          glow.addColorStop(1, "#92bfff00");
+          c.fillStyle = glow;
+          c.fillRect(-1, -1, 2, 2);
+          c.restore();
+        }
+        c.fillStyle = "white";
+        c.beginPath();
+        c.arc(x, y, clamp(radius * 0.08, 1, 5), 0, 2 * Math.PI);
+        c.fill();
+      }
+    }
+    c.restore();
+    if (labels) {
+      const [x, y] = p(0, 0.75, 2.06);
+      c.globalAlpha = labels;
+      c.textAlign = "center";
+      c.fillStyle = "#d2d8e2";
+      c.font =
+        "500 " + clamp(w * 0.012, 8, 15) + 'px "JetBrains Mono",monospace';
+      c.fillText("S T A G E", x, y + 2);
+      c.globalAlpha = 1;
+    }
     const rendered = [];
     for (const seat of seats) {
       const { x, y, z, r, n, id } = seat;
@@ -348,7 +455,7 @@ export function mount(change) {
         rear > 0 ? clamp(p(x, y, z)[1] - p(x, y + 1, z)[1], 2, w * 0.59) : 0;
       const spacing = pov
         ? 0
-        : Math.max(1, p(x, y + 0.19, z + 1.14)[1] - p(x, y, z)[1]);
+        : Math.max(1, p(x, y + 0.16, z + 1.07)[1] - p(x, y, z)[1]);
       const topWidth = pov
         ? 0
         : Math.min(
@@ -393,11 +500,13 @@ export function mount(change) {
         c.fillStyle = "#a3a3a7";
         c.font =
           "500 " + clamp(cw * 0.32, 9, 15) + 'px "JetBrains Mono",monospace';
-        c.fillText(
-          String.fromCharCode(65 + r),
-          u + cw * (n === 0 ? -1.07 : 1.07),
-          v + 4,
+        const side = n === 0 ? -1 : 1;
+        const [lx, ly] = p(
+          side * 7.53,
+          rowHeight(r),
+          rowDepth(r) - sweep(7.15),
         );
+        c.fillText(String.fromCharCode(65 + r), lx, ly + 3);
         c.globalAlpha = 1;
       }
 
@@ -412,7 +521,7 @@ export function mount(change) {
         c.fill();
       }
       if (!pov) {
-        c.rotate(((n - 4.5) * -0.027 + angle * 0.35) * (1 - rear));
+        c.rotate(((n - 4.5) * -0.051 + angle * 0.35) * (1 - rear));
         c.globalAlpha *= 1 - rear;
         c.drawImage(chairs[state], -cw * 0.5, -ch * 0.5, cw, ch);
         if (k > 0.01 && state === 0) {
@@ -421,7 +530,7 @@ export function mount(change) {
         }
       }
       if (rear > 0) {
-        const ahead = clamp((previewSeat.y / 0.19 - r) * 1.8, 0, 1);
+        const ahead = clamp((previewSeat.r - r) * 1.8, 0, 1);
         c.globalAlpha =
           rear * mix(1, ahead, smooth((flightProgress - 0.79) / 0.19));
         c.drawImage(chairs[4], -cw * 0.5, -ch * 0.5, cw, ch);
@@ -465,7 +574,7 @@ export function mount(change) {
     c.stroke();
     for (const { id, r, x } of seats) {
       const u = w / 2 + x * dx,
-        v = top + r * dy;
+        v = top + (r + 0.45 * level(r) - sweep(x) * 0.38) * dy;
       if (id === selected) {
         c.beginPath();
         c.arc(u, v, dy * (1.06 + sin(t * 3) * 0.14), 0, Math.PI * 2);
@@ -491,11 +600,11 @@ export function mount(change) {
     const [c, w, h] = size($scene);
     c.fillStyle = "#0d0d0f";
     c.fillRect(0, 0, w, h);
-    const gap = Math.min((h - 170) / 11, w / 15) * Math.min(zoom, 1.05);
+    const gap = Math.min((h - 145) / 12, w / 15) * Math.min(zoom, 1.05);
     const dx = Math.min((w / 14.8) * Math.min(zoom, 1.05), gap * 1.32);
-    const top = h * 0.52 - gap * 4.3;
+    const top = h * 0.52 - gap * 4.65;
     c.textAlign = "center";
-    c.font = '13px "JetBrains Mono"';
+    c.font = clamp(gap * 0.52, 9, 13) + 'px "JetBrains Mono"';
     c.fillStyle = "#ceced2";
     c.fillText("S T A G E", w / 2, top - gap - 12);
     c.beginPath();
@@ -511,7 +620,7 @@ export function mount(change) {
     c.stroke();
     for (const { r, x, n, id } of seats) {
       const u = w / 2 + x * dx,
-        v = top + r * gap,
+        v = top + (r + 0.55 * level(r) - sweep(x) * 0.37) * gap,
         s =
           Math.min(dx * 0.86, gap * 0.8) *
           (1 +
@@ -584,18 +693,18 @@ export function mount(change) {
     lift += (tilt - lift) * follow;
     zoom += (scale - zoom) * follow;
     const to = seats[selected - 1];
-    for (const key of ["x", "y", "z"])
+    for (const key of ["x", "y", "z", "r"])
       previewSeat[key] += (to[key] - previewSeat[key]) * follow;
 
     hits = [];
     // Let chair motion run at display refresh rate independently of the LED art.
     if (!stageScreen || paused || now - lastStage >= 32) {
       const { screen, addTitle } = stage(t);
+      addTitle();
       if (!document.body.classList.contains("wide")) {
         if (mode === "eye") drawLocator();
         else paint(mini, screen, true);
       }
-      addTitle();
       stageScreen = screen;
       lastStage = now;
     }
@@ -665,7 +774,7 @@ export function mount(change) {
         { duration: 370, easing: "ease-out" },
       );
   }
-  const canSelect = (id) => !taken.has(id);
+  const canSelect = (id) => (locked ? picks.has(id) : !taken.has(id));
   function choose(id, toggle = false) {
     if (!canSelect(id)) return;
     selected = id;
@@ -836,8 +945,9 @@ export function mount(change) {
     }
   });
   requestAnimationFrame(frame);
-  return (id, unavailable, chosen) => {
+  return (id, unavailable, chosen, held) => {
     selected = id;
+    locked = held;
     taken = new Set(unavailable);
     for (const seat of chosen) if (!picks.has(seat)) pulse(seat);
     for (const seat of picks)
@@ -848,10 +958,12 @@ export function mount(change) {
     picks = new Set(chosen);
     dirty = true;
     $("viewLabel").textContent =
-      (picks.has(id) ? "Remove " : "Add ") + label(id);
-    $("viewLabel").disabled = taken.has(id);
+      (held ? "View " : picks.has(id) ? "Remove " : "Add ") + label(id);
+    $("viewLabel").disabled = held || taken.has(id);
     $("peek").textContent =
       mode === "eye" ? "Back to seats" : "View from " + label(id);
-    $("prev").disabled = $("next").disabled = taken.size >= 99;
+    $("prev").disabled = $("next").disabled = held
+      ? picks.size <= 1
+      : taken.size >= 99;
   };
 }

@@ -17,7 +17,9 @@ try {
       "\n" +
       fs.readFileSync("supabase/migrations/20261226010000_seats.sql", "utf8") +
       "\n" +
-      fs.readFileSync("supabase/migrations/20261226020000_group.sql", "utf8"),
+      fs.readFileSync("supabase/migrations/20261226020000_group.sql", "utf8") +
+      "\n" +
+      fs.readFileSync("supabase/migrations/20261226030000_live.sql", "utf8"),
   );
   const { rows } = await pool.query("select id from auth.users");
   const race = async ({ id }, q) => {

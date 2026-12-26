@@ -1,0 +1,144 @@
+import { label, seats, issueStatus } from "./seats.js";
+const $ = (id) => document.getElementById(id);
+const money = (n) => "₹" + (199 * n).toLocaleString("en-IN");
+const stamp = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
+function fields(r) {
+  return [
+    r.email,
+    r.seat ? label(r.seat) : "—",
+    r.state,
+    stamp.format(new Date(r.created)),
+    r.order || "",
+    r.payment || "",
+    ...(r.issues || []).map((i) =>
+      [issueStatus(i), i.reason, i.payment, i.refund]
+        .filter(Boolean)
+        .join(" · "),
+    ),
+  ];
+}
+function download(rows) {
+  const escape = (value) =>
+    '"' +
+    String(value)
+      .replace(/^[\s]*[=+@-]/, "'$&")
+      .replaceAll('"', '""') +
+    '"';
+  const lines = [
+    [
+      "Attendee",
+      "Seat",
+      "Status",
+      "Booked (IST)",
+      "Order",
+      "Payment",
+      "Refunds",
+    ],
+    ...rows.map((r) => {
+      const values = fields(r);
+      return [...values.slice(0, 6), values.slice(6).join(" / ")];
+    }),
+  ];
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(
+    new Blob([lines.map((row) => row.map(escape).join(",")).join("\r\n")], {
+      type: "text/csv;charset=utf-8",
+    }),
+  );
+  link.download = "Growling-Loud-bookings.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+export function dashboard({ show, bind, load, scan, icons }) {
+  show(`<section id="dashboard">
+ <div class="dashHead"><div><h2>Organizer</h2><p>Growling Loud · 20 Feb 2027</p></div>
+ <button class="primary" id="openScan"><i data-lucide="scan-line"></i>Check in</button></div>
+ <div class="overview"><div id="stats"></div>
+ <div class="occupancy"><div class="stageLine">Stage</div><div id="grid"></div></div></div>
+ <div class="filters"><h3>Bookings <span id="matches"></span></h3>
+ <input type="search" id="search" aria-label="Search bookings" placeholder="Search email, seat or ID">
+ <select id="filter" aria-label="Filter bookings"><option>All states</option><option>Held</option><option>Paid</option><option>Checked in</option><option>Expired</option><option>Refunds</option></select>
+ <button class="outline" id="csv"><i data-lucide="download"></i>CSV</button>
+ <button id="reload" title="Refresh bookings" aria-label="Refresh bookings"><i data-lucide="rotate-ccw"></i></button></div>
+ <div class="ledger"><table><thead><tr><th>Attendee</th><th>Seat</th><th>Status</th><th>Booked (IST)</th><th>Payment details</th></tr></thead><tbody id="rows"></tbody></table></div>
+ <div id="updated" role="status">Loading bookings…</div></section>`);
+  icons();
+  const root = $("dashboard");
+  let rows = [],
+    filtered = [],
+    request = 0;
+  function list() {
+    const query = $("search").value.trim().toLowerCase(),
+      state = $("filter").value;
+    filtered = rows.filter(
+      (r) =>
+        (state === "All states" ||
+          (state === "Refunds" ? r.issues?.length : r.state === state)) &&
+        fields(r).join(" ").toLowerCase().includes(query),
+    );
+    $("matches").textContent = filtered.length + " of " + rows.length;
+    $("csv").disabled = !filtered.length;
+    const body = $("rows");
+    body.replaceChildren();
+    for (const r of filtered) {
+      const row = body.insertRow(),
+        data = fields(r);
+      for (const value of data.slice(0, 4))
+        row.insertCell().textContent = value;
+      row.cells[2].dataset.state = r.state;
+      const detail = row.insertCell();
+      detail.textContent = data.slice(4).filter(Boolean).join("\n") || "—";
+      if (r.issues?.length) detail.className = "issue";
+    }
+    if (!filtered.length) {
+      const cell = body.insertRow().insertCell();
+      cell.colSpan = 5;
+      cell.textContent = rows.length
+        ? "No matching bookings"
+        : "No bookings yet";
+    }
+  }
+  async function refresh() {
+    const serial = ++request;
+    const result = await load();
+    if (!root.isConnected || serial !== request) return;
+    rows = result;
+    const sold = rows.filter((r) => r.payment).length;
+    const occupied = new Map(
+      rows.filter((r) => r.state !== "Expired").map((r) => [r.seat, r.state]),
+    );
+    const count = (state) => rows.filter((r) => r.state === state).length;
+    $("stats").innerHTML =
+      `<div>Ticket revenue<strong>${money(sold)}</strong></div>
+   <div>Tickets sold<strong>${sold} <small>/ 100</small></strong></div>
+   <div data-state="Checked in">Checked in<strong>${count("Checked in")}</strong></div>
+   <div data-state="Paid">Awaiting entry<strong>${count("Paid")}</strong></div>
+   <div data-state="Held">Held<strong>${count("Held")}</strong></div>
+   <div data-state="Free">Available<strong>${100 - occupied.size}</strong></div>`;
+    $("grid").replaceChildren(
+      ...seats.map((id) => {
+        const dot = document.createElement("span");
+        dot.dataset.state = occupied.get(id) || "Free";
+        dot.title = label(id) + " · " + dot.dataset.state;
+        dot.textContent = label(id);
+        return dot;
+      }),
+    );
+    list();
+    $("updated").textContent =
+      "Updated " +
+      new Date().toLocaleTimeString() +
+      " · Totals cover the whole event";
+  }
+  $("filter").onchange = $("search").oninput = list;
+  $("csv").onclick = () => download(filtered);
+  bind("openScan", scan);
+  bind("reload", refresh);
+  return refresh;
+}

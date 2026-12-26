@@ -1,0 +1,101 @@
+import QRCode from "qrcode";
+import { canvas, makeStage } from "./art.js";
+import { label } from "./seats.js";
+
+const calendar = [
+  "BEGIN:VCALENDAR",
+  "VERSION:2.0",
+  "PRODID:-//Encore//Campus Fest//EN",
+  "BEGIN:VEVENT",
+  "UID:growling-loud-20270220@encore",
+  "DTSTAMP:20261226T000000Z",
+  "DTSTART:20270220T133000Z",
+  "DTEND:20270220T160000Z",
+  "SUMMARY:Growling Loud - The Wildcards",
+  "LOCATION:Open Air Theatre\\, Main Campus",
+  "DESCRIPTION:Doors open at 6:30 PM IST. Bring your college ID and QR ticket.",
+  "END:VEVENT",
+  "END:VCALENDAR",
+  "",
+].join("\r\n");
+
+let banner;
+async function artwork(item) {
+  const [qr] = await Promise.all([
+    QRCode.toCanvas(item.ticket, { scale: 12, margin: 4 }),
+    document.fonts.ready,
+  ]);
+  if (!banner) {
+    const stage = makeStage()(3);
+    stage.addTitle();
+    banner = stage.screen;
+  }
+  const c = canvas(960, 1140);
+  c.fillStyle = "#fafafc";
+  c.fillRect(0, 0, 960, 1140);
+  function text(
+    value,
+    x,
+    y,
+    size,
+    weight = 500,
+    color = "#111114",
+    align = "left",
+  ) {
+    c.textAlign = align;
+    c.fillStyle = color;
+    c.font = weight + " " + size + 'px "Inter Variable", sans-serif';
+    c.fillText(value, x, y);
+  }
+  c.fillStyle = "#0a0a0b";
+  c.fillRect(0, 0, 960, 350);
+  text("Encore", 48, 68, 42, 750, "white");
+  text("Campus Fest 2027", 912, 65, 32, 500, "#d0d0d6", "right");
+  c.drawImage(banner, 366, 144, 868, 316, 0, 90, 960, 275);
+  text("The Wildcards", 48, 436, 48, 700);
+  text("20 Feb 2027  ·  7 PM IST", 48, 505, 38);
+  text("Open Air Theatre, Main Campus", 48, 560, 36);
+  c.setLineDash([12, 12]);
+  c.strokeStyle = "#acacb1";
+  c.lineWidth = 3;
+  c.beginPath();
+  c.moveTo(0, 620);
+  c.lineTo(960, 620);
+  c.stroke();
+  c.drawImage(qr, 32, 640);
+  text("Seat", 554, 743, 38, 550, "#606065");
+  text(label(item.seat), 546, 875, 142, 750);
+  text(item.checked ? "Checked in" : "Admit one  ·  ₹199", 554, 946, 36, 600);
+  text("Doors 6:30 PM", 554, 1006, 32);
+  text(item.ticket, 480, 1100, 31, 500, "#48484a", "center");
+  return c.canvas;
+}
+
+export async function renderPass(item, target, bind) {
+  target.replaceChildren();
+  const image = await artwork(item);
+  if (!target.isConnected) return;
+  const seat = label(item.seat);
+  const name = "Growling-Loud-" + seat + ".png";
+  target.innerHTML = `<img alt="Growling Loud, The Wildcards. Seat ${seat}, 20 Feb 2027 at 7 PM IST. Open Air Theatre, Main Campus. ${item.checked ? "Already checked in" : "Admit one"}. QR code for entry.">
+ <a class="primary" download="${name}">Save ticket for offline use</a>
+ <div class="passTools"><a download="Growling-Loud.ics">Add to calendar</a><button hidden id="sharePass">Share ${seat}</button></div>
+ <p>Bring your college ID. Each code allows one entry.</p>`;
+  target.querySelector("img").src = target.querySelector("a.primary").href =
+    image.toDataURL();
+  target.querySelector("[download$='.ics']").href =
+    "data:text/calendar;charset=utf-8," + encodeURIComponent(calendar);
+  if (navigator.canShare && !item.checked) {
+    const blob = await new Promise((resolve) => image.toBlob(resolve));
+    const files = [new File([blob], name, { type: "image/png" })];
+    if (!target.isConnected || !navigator.canShare({ files })) return;
+    target.querySelector("button").hidden = false;
+    bind("sharePass", async () => {
+      try {
+        await navigator.share({ files, title: "Growling Loud · " + seat });
+      } catch (e) {
+        if (e.name !== "AbortError") throw e;
+      }
+    });
+  }
+}

@@ -157,7 +157,7 @@ export function makeStage() {
       c.drawImage(wave.canvas, x * 0.8, 0, w * 0.8, 360, x, y, w, h);
     c.fillStyle = "#00000024";
     for (let i = 146; i < 459; i += 4) c.fillRect(150, i, 1300, 1);
-    // The preview shows the projected screen without duplicating the title.
+
     return {
       screen: c.canvas,
       addTitle: () => c.drawImage(letters, 380, 202, 840, 200),

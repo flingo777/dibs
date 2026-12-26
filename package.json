@@ -6,7 +6,8 @@
     "test": "node --test booking.test.js",
     "dev": "vite",
     "build": "vite build --base=./",
-    "test:payment": "deno test --allow-env scripts/payment_test.ts"
+    "test:payment": "deno test --allow-env scripts/payment_test.ts",
+    "test:ui": "node scripts/ui_test.js"
   },
   "type": "module",
   "dependencies": {

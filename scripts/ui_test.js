@@ -1,0 +1,251 @@
+import { chromium, expect } from "@playwright/test";
+import jsQR from "jsqr";
+import { existsSync } from "node:fs";
+import { build } from "vite";
+
+// Serve the compiled app through an intercepted origin. No external requests or real payments.
+const { output } = await build({
+  logLevel: "error",
+  define: {
+    "import.meta.env.VITE_SUPABASE_URL": JSON.stringify("https://db.test"),
+    "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify("test"),
+  },
+  build: { write: false },
+  base: "./",
+});
+const browser = await chromium.launch({
+  executablePath: existsSync("/usr/bin/chromium")
+    ? "/usr/bin/chromium"
+    : undefined,
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1420, height: 900 },
+    reducedMotion: "reduce",
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  let mine = null,
+    staff = false,
+    checks = 0;
+  const token = "aaaaaaaa-bbbb-cccc-dddd-ffffffffffff";
+  const taken = [5, 6, 7];
+  const rows = taken.map((seat) => ({
+    seat,
+    email: "guest@example.org",
+    state: "Paid",
+    payment: "123",
+    created: new Date(),
+  }));
+  const status = () => ({
+    now: new Date(),
+    staff,
+    remaining: 100 - taken.length,
+    taken,
+    mine,
+    tickets: mine?.ticket
+      ? mine.seats.map((seat, i) => ({
+          seat,
+          ticket: i ? token.replace("bbbb", "dddd") : token,
+        }))
+      : [],
+    orders: mine?.order_id && !mine.ticket ? [mine] : [],
+  });
+  let signal;
+  await page.routeWebSocket(/.*/, (ws) => {
+    ws.onMessage((m) => {
+      const [join, ref, topic, event, payload] = JSON.parse(m);
+      if (event === "phx_join") {
+        ws.send(
+          JSON.stringify([
+            join,
+            ref,
+            topic,
+            "phx_reply",
+            {
+              status: "ok",
+              response: {
+                postgres_changes: [
+                  { ...payload.config.postgres_changes[0], id: 1 },
+                ],
+              },
+            },
+          ]),
+        );
+        signal = () =>
+          ws.send(
+            JSON.stringify([
+              join,
+              null,
+              topic,
+              "postgres_changes",
+              {
+                ids: [1],
+                data: {
+                  schema: "public",
+                  table: "fest_revision",
+                  type: "UPDATE",
+                  columns: [],
+                  record: { revision: 2 },
+                  old_record: {},
+                },
+              },
+            ]),
+          );
+      }
+    });
+  });
+  await page.route("**/*", (r) => {
+    const u = new URL(r.request().url());
+    if (u.host === "encore.test") {
+      const file = output.find(
+        (f) =>
+          f.fileName ===
+          (u.pathname === "/" ? "index.html" : u.pathname.slice(1)),
+      );
+      if (!file) return r.fulfill({ status: 404 });
+      const type = {
+        js: "text/javascript",
+        css: "text/css",
+        html: "text/html",
+        woff2: "font/woff2",
+      }[file.fileName.split(".").pop()];
+      return r.fulfill({
+        body: Buffer.from(file.code || file.source),
+        contentType: type,
+      });
+    }
+    if (u.host === "sdk.cashfree.com")
+      return r.fulfill({
+        body: "window.Cashfree=()=>({checkout:async()=>({})})",
+        contentType: "text/javascript",
+      });
+    if (r.request().method() === "OPTIONS")
+      return r.fulfill({
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Headers": "*",
+        },
+      });
+    const rpc = u.pathname.split("/").pop();
+    let json = status();
+    if (rpc === "gate")
+      json = r.request().postDataJSON()?.token
+        ? { result: "Admit", email: "guest@example.org" }
+        : rows;
+    if (rpc === "payment") {
+      if (!r.request().postDataJSON().check) {
+        mine.order_id = "encore_abc";
+        json = { session: "sandbox" };
+      } else if (++checks === 1) json = { state: "pending" };
+      else {
+        mine.ticket = token;
+        staff = true;
+        json = { state: "confirmed" };
+      }
+    }
+    if (rpc === "token")
+      json = {
+        access_token: "dummy",
+        token_type: "bearer",
+        refresh_token: "refresh",
+        expires_in: 3600,
+        user: { id: "1", email: "test@example.org" },
+      };
+    if (rpc === "reserve_many") {
+      const chosen = r.request().postDataJSON().requested;
+      taken.push(...chosen);
+      mine = {
+        id: "abc",
+        created: new Date(),
+        expires: new Date(Date.now() + 282000),
+        seats: chosen,
+      };
+      json = "abc";
+    }
+    if (rpc === "release_hold") {
+      taken.splice(-mine.seats.length);
+      mine = null;
+      json = null;
+    }
+    return r.fulfill({ json, headers: { "Access-Control-Allow-Origin": "*" } });
+  });
+  page.setDefaultTimeout(4000);
+  await page.goto("https://encore.test/");
+  const el = (selector) => page.locator(selector);
+  await expect(el("#count.online")).toHaveText("97 available");
+  await page.click("#best");
+  await expect(el("#price")).toHaveText("₹398");
+  const lost = Number(
+    await el("[data-seat]").first().getAttribute("data-seat"),
+  );
+  taken.push(lost);
+  signal();
+  await expect(el("#notice")).toContainText("unavailable");
+  await page.click("#best");
+  await page.click("#plan");
+  await page.click("#preview");
+  await page.click("#backView");
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
+  }
+  await page.click("#book");
+  await page.fill("#email", "guest@example.org");
+  await page.fill("#password", "password");
+  await page.click("#submit");
+  await expect(el("#pay")).toBeVisible();
+  await page.click("#editHold");
+  await expect(el("[data-seat]")).toHaveCount(2);
+  await page.click("#book");
+  await expect(el("#pay")).toBeVisible();
+  mine.expires = new Date(Date.now() + 54000);
+  signal();
+  await expect(el("#warning")).toBeVisible();
+  await page.reload();
+  await expect(el("#action")).toHaveText("Review hold");
+  await page.click("#book");
+  await page.click("#pay");
+  await expect(el("#message")).toContainText("pending");
+  await expect(el("#pay")).toHaveCount(0);
+  await expect(el("#qr img")).toBeVisible();
+  const qr = await el("#qr img").evaluate((img) => {
+    const canvas = document.createElement("canvas");
+    const w = (canvas.width = img.naturalWidth),
+      h = (canvas.height = img.naturalHeight);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    return {
+      w,
+      h,
+      bytes: Array.from(
+        ctx.getImageData(0, 0, w, h).data.filter((_, i) => i % 4 === 0),
+      ),
+    };
+  });
+  const rgba = new Uint8ClampedArray(qr.w * qr.h * 4);
+  qr.bytes.forEach((b, i) => rgba.fill(b, 4 * i, 4 * i + 4));
+  expect(jsQR(rgba, qr.w, qr.h)?.data).toBe(token);
+  await page.selectOption("#pass", { index: 1 });
+  await expect(el("#qr a.primary")).toHaveAttribute("download", /\.png$/);
+  await page.click("#close");
+  await page.click("#desk");
+  await expect(el("#grid span")).toHaveCount(100);
+  await page.fill("#search", "nobody");
+  await expect(el("#csv")).toBeDisabled();
+  await page.fill("#search", "guest");
+  await expect(el("#rows tr")).toHaveCount(3);
+  const exported = page.waitForEvent("download");
+  await page.click("#csv");
+  expect((await exported).suggestedFilename()).toMatch(/csv$/);
+  await page.click("#openScan");
+  await page.fill("#code", token);
+  await page.click("#admit");
+  await expect(el("#result")).toHaveText("Admit");
+  expect(errors).toEqual([]);
+  console.log(
+    "Live seat changes, responsive layouts, holds, pending checkout, QR pass, dashboard and admission passed.",
+  );
+} finally {
+  await browser.close();
+}

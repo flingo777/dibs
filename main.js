@@ -1,10 +1,16 @@
 import "@fontsource-variable/inter";
 import "@fontsource/jetbrains-mono/400.css";
 import "./style.css";
-import { mount, label } from "./venue.js";
+import { mount } from "./venue.js";
+import { seats, label, bestSeats, issueStatus } from "./seats.js";
+import { dashboard } from "./dashboard.js";
+import { renderPass } from "./pass.js";
 import {
   createIcons,
   Ticket,
+  ScanLine,
+  Download,
+  LayoutDashboard,
   ArrowRight,
   CalendarDays,
   MapPin,
@@ -28,34 +34,39 @@ import {
   Expand,
 } from "lucide";
 import { createClient } from "@supabase/supabase-js";
-import QRCode from "qrcode";
+
 import jsQR from "jsqr";
-createIcons({
-  icons: {
-    Ticket,
-    ArrowRight,
-    CalendarDays,
-    MapPin,
-    Timer,
-    X,
-    UserRound,
-    Box,
-    Grid2x2,
-    ArrowLeft,
-    Pause,
-    Maximize,
-    Move3d,
-    ChevronLeft,
-    ChevronRight,
-    Minus,
-    Plus,
-    RotateCcw,
-    Info,
-    ChevronDown,
-    Eye,
-    Expand,
-  },
-});
+const icons = () =>
+  createIcons({
+    icons: {
+      Ticket,
+      ScanLine,
+      Download,
+      LayoutDashboard,
+      ArrowRight,
+      CalendarDays,
+      MapPin,
+      Timer,
+      X,
+      UserRound,
+      Box,
+      Grid2x2,
+      ArrowLeft,
+      Pause,
+      Maximize,
+      Move3d,
+      ChevronLeft,
+      ChevronRight,
+      Minus,
+      Plus,
+      RotateCcw,
+      Info,
+      ChevronDown,
+      Eye,
+      Expand,
+    },
+  });
+icons();
 const $ = (id) => document.getElementById(id),
   dialog = document.querySelector("dialog");
 const url = import.meta.env.VITE_SUPABASE_URL,
@@ -73,10 +84,23 @@ function stop() {
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
 }
-dialog.onclose = stop;
+let refreshDesk,
+  expiryTimer,
+  lastStatus = 0,
+  live = false,
+  request = 0,
+  orders = [];
+dialog.onclose = () => {
+  if (!dialog.open) {
+    stop();
+    refreshDesk = null;
+    ++checkSequence;
+  }
+};
 $("close").onclick = () => dialog.close();
 function show(html) {
   stop();
+  refreshDesk = null;
   if (dialog.open && !document.body.classList.contains("paused"))
     $("body").animate(
       [
@@ -86,6 +110,10 @@ function show(html) {
       { duration: 200, easing: "ease-out" },
     );
   $("body").innerHTML = html;
+  const title = dialog.querySelector("h2");
+  if (title && !title.id) title.id = "dialogTitle";
+  dialog.setAttribute("aria-labelledby", title?.id || "dialogTitle");
+  dialog.scrollTop = 0;
   $("error").textContent = "";
   if (!dialog.open) dialog.showModal();
 }
@@ -114,21 +142,88 @@ async function unwrap(request) {
 }
 async function refresh() {
   if (!db) throw Error("Booking service is not configured yet.");
+  const serial = ++request;
   const s = await unwrap(db.rpc("fest_status"));
+  if (serial < lastStatus) return;
+  lastStatus = serial;
+  const previous = JSON.stringify([mine, orders, tickets]);
+  const wasHeld = active();
   mine = s.mine;
   offset = Date.parse(s.now) - Date.now();
   remaining = s.remaining;
   $("desk").hidden = !s.staff;
+  if (!s.staff && dialog.open && ($("dashboard") || $("scan"))) dialog.close();
   taken = s.taken || [];
   $("count").textContent = remaining + " available";
-  $("count").classList.add("online");
+  $("count").classList.toggle("online", live);
+  $("count").title = live ? "Live availability" : "Checking periodically";
   tickets = s.tickets || [];
+  orders = s.orders || (mine?.order_id && !mine.ticket ? [mine] : []);
+  clearTimeout(expiryTimer);
+  if (s.next_expiry)
+    expiryTimer = setTimeout(
+      update,
+      Math.max(100, Date.parse(s.next_expiry) - Date.parse(s.now) + 100),
+    );
+  const lost = [...chosen].filter((id) => taken.includes(id) && !active());
   for (const id of chosen) if (taken.includes(id)) chosen.delete(id);
-  if (taken.includes(selected) && remaining)
+  if (active()) {
+    notice();
+    chosen.clear();
+    if (!mine.seats.includes(selected)) selected = mine.seats[0];
+  } else if (taken.includes(selected) && remaining)
     selected = seats.find((id) => !taken.includes(id));
+  if (lost.length && !active()) {
+    const size = chosen.size + lost.length;
+    if (size <= 4) setSize(size);
+    notice(
+      seatNames(lost) +
+        " just became unavailable." +
+        (size <= 4 && bestSeats(size, taken).length
+          ? " Find a new group below."
+          : " Review your selection."),
+    );
+  }
+  if (wasHeld && !active() && !mine?.ticket)
+    notice("Your hold ended. Check My tickets if you paid.");
   renderSeat();
+  if (
+    dialog.open &&
+    $("wallet") &&
+    previous !== JSON.stringify([mine, orders, tickets]) &&
+    !$("pay")?.disabled
+  )
+    renderWallet();
 }
-const seats = Array.from({ length: 100 }, (_, i) => i + 1);
+function notice(message = "") {
+  $("notice").hidden = !message;
+  $("notice").textContent = message;
+}
+let size = 2;
+function setSize(n) {
+  size = n;
+  $("party").textContent = n + (n === 1 ? " seat" : " seats");
+  $("less").disabled = n <= 1;
+  $("more").disabled = n >= 4;
+  $("findLabel").textContent = "Find best seats";
+}
+$("less").onclick = () => setSize(size - 1);
+$("more").onclick = () => setSize(size + 1);
+setSize(size);
+$("best").onclick = () => {
+  const ids = bestSeats(size, taken, [...chosen]);
+  if (!ids.length)
+    return notice(
+      "No block of " +
+        size +
+        " together is available. Try fewer seats or choose separately.",
+    );
+  notice();
+  chosen.clear();
+  for (const id of ids) chosen.add(id);
+  focusSeat(ids[Math.floor((ids.length - 1) / 2)]);
+  $("findLabel").textContent = "Try another";
+};
 let selected = 45,
   taken = [],
   tickets = [];
@@ -136,7 +231,16 @@ let selected = 45,
 const chosen = new Set();
 const drawSeat = mount(focusSeat);
 function focusSeat(id, toggle = false) {
+  if (active()) {
+    if (mine.seats.includes(id)) {
+      selected = id;
+      renderSeat();
+    }
+    return;
+  }
   if (taken.includes(id)) return;
+  notice();
+  if (toggle) $("findLabel").textContent = "Find best seats";
   selected = id;
   if (toggle) {
     if (chosen.has(id)) chosen.delete(id);
@@ -156,11 +260,12 @@ function renderSeat() {
   const lastHeight = basket.scrollHeight;
   const scrollPosition = basket.scrollTop;
   basket.replaceChildren();
-  if (!chosen.size)
+  if (active()) basket.textContent = "Held for you · " + seatNames(mine.seats);
+  else if (!chosen.size)
     basket.textContent =
       remaining === 0
         ? "All seats are currently taken."
-        : "Select seats on the map or by row.";
+        : "Pick on the map or find seats together.";
   for (const id of chosen) {
     const chip = document.createElement("button");
     chip.dataset.seat = id;
@@ -175,6 +280,8 @@ function renderSeat() {
     clear.textContent = "Clear";
     clear.onclick = () => {
       chosen.clear();
+      notice();
+      $("findLabel").textContent = "Find best seats";
       renderSeat();
     };
     basket.append(clear);
@@ -219,6 +326,8 @@ function renderSeat() {
   );
   $("addSeat").setAttribute("aria-pressed", String(chosen.has(selected)));
   const held = active();
+  $("finder").hidden = $("manual").hidden = !!held;
+  $("best").disabled = remaining === 0;
   const items = held ? mine.seats : [...chosen];
   $("summary").textContent = items.length
     ? items.length +
@@ -251,7 +360,13 @@ function renderSeat() {
   $("hint").textContent = held
     ? "Complete your current hold first"
     : "5-minute hold at checkout";
-  drawSeat(selected, taken, chosen);
+  drawSeat(
+    selected,
+    held ? taken.filter((id) => !mine.seats.includes(id)) : taken,
+    held ? new Set(mine.seats) : chosen,
+    !!held,
+  );
+  tick();
 }
 $("addSeat").onclick = () => focusSeat(selected, true);
 $("row").onchange = () => {
@@ -320,7 +435,7 @@ bind("account", () => {
 });
 bind("info", () =>
   show(
-    "<h2>Growling Loud</h2><p>The Wildcards · Campus Fest 2027<br>20 Feb 2027 · 7:00–9:30 PM IST<br>Open Air Theatre, Main Campus</p><h3>At the door</h3><p>Doors open at 6:30 PM. Bring your college ID and the QR code under My tickets.</p><h3>Choosing seats</h3><p>Click a green seat to add it. Click again to remove it. Seat previews are simulated and actual sightlines may vary.</p><h3>Checkout</h3><p>Pay within five minutes using Cashfree Sandbox. Each seat gets its own QR code.</p>",
+    "<h2>Growling Loud</h2><p>The Wildcards · Campus Fest 2027<br>20 Feb 2027 · 7:00–9:30 PM IST<br>Open Air Theatre, Main Campus</p><h3>At the door</h3><p>Doors open at 6:30 PM. Bring your college ID and the QR code under My tickets.</p><h3>Choosing seats</h3><p>Click a green seat to add it. Click again to remove it. Find best seats picks up to four together near the front and center. Try another cycles through alternatives. Seat previews are simulated and actual sightlines may vary.</p><h3>Checkout</h3><p>Pay within five minutes using Cashfree Sandbox. Each seat gets its own QR code.</p>",
   ),
 );
 async function payment(body, bid = mine.id) {
@@ -334,23 +449,40 @@ async function payment(body, bid = mine.id) {
     );
   return data;
 }
-async function outcome(state) {
-  await refresh();
-  if (mine?.ticket) return ticket();
-  show(
-    "<h2>" +
-      ({
-        refund: "Refund requested",
-        pending: "Payment pending",
-        unpaid: "No successful payment",
-      }[state] || "Checking payment") +
-      "</h2><p>Check My tickets for updates. If you completed payment, do not pay again. Contact the organizer with your payment ID if needed.</p>",
-  );
+const messages = {
+  pending: "Payment pending. Please don’t pay again while we check.",
+  unpaid:
+    "No successful payment found. If charged, wait and check again before retrying.",
+  refund: "Refund requested. You can track the payment below.",
+  refunded: "Your refund is complete.",
+  review: "Refund needs review. Contact the organizer with your payment ID.",
+  confirmed: "Payment confirmed. Your ticket is ready.",
+};
+const results = new Map();
+let checkSequence = 0;
+async function check(bid, initial) {
+  const sequence = ++checkSequence;
+  let state = initial;
+  for (const delay of [0, 1500, 3000, 6000]) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    if (sequence !== checkSequence || !dialog.open || !$("wallet")) return;
+    if (!state || delay) state = (await payment({ check: true }, bid)).state;
+    if (sequence !== checkSequence) return;
+    results.set(bid, state);
+    await refresh();
+    if (sequence !== checkSequence || !dialog.open || !$("wallet")) return;
+    renderWallet(messages[state]);
+    if (state !== "pending") return;
+  }
 }
 async function checkout() {
+  ++checkSequence;
   const bid = mine.id;
   const order = await payment({}, bid);
-  if (order.state) return outcome(order.state);
+  if (!dialog.open || !$("wallet")) return;
+  if (order.state) return check(bid, order.state);
+  // Prevent release after the server has already attached an order.
+  $("editHold")?.remove();
   if (!window.Cashfree)
     await new Promise((resolve, reject) => {
       const script = document.createElement("script");
@@ -360,31 +492,45 @@ async function checkout() {
         reject(Error("Checkout could not load. Try again."));
       document.head.append(script);
     });
-  if (seconds() < 1) return ticket();
+  if (!dialog.open || !$("wallet")) return;
+  if (mine?.id !== bid || !active()) return ticket();
   const cashfree = window.Cashfree({ mode: "sandbox" });
   dialog.close();
-  // Reset the hosted modal at our deadline even though Cashfree orders last longer.
+  // Cashfree orders outlive holds. Dismiss the hosted modal at the hold
+  // deadline and reconcile on return, including after a browser reload.
+  sessionStorage.setItem("encore-checkout", bid);
   const cutoff = setTimeout(
     () => location.reload(),
     Math.max(0, Date.parse(mine.expires) - Date.now() - offset),
   );
-  let result;
   try {
-    result = await cashfree.checkout({
+    await cashfree.checkout({
       paymentSessionId: order.session,
       redirectTarget: "_modal",
     });
   } finally {
     clearTimeout(cutoff);
+    sessionStorage.removeItem("encore-checkout");
+    renderWallet("Checking payment…");
+    try {
+      await check(bid);
+    } catch (e) {
+      await refresh().catch(() => {});
+      renderWallet();
+      throw e;
+    }
   }
-  const { state } = await payment({ check: true }, bid);
-  if (state === "unpaid" && result?.error) return ticket();
-  await outcome(state);
 }
 async function reserve(ids) {
   if (!ids.length || active()) return ticket();
+  if (ids.some((id) => taken.includes(id))) {
+    dialog.close();
+    notice("Availability changed. Review your seats before reserving.");
+    return;
+  }
   try {
     await unwrap(db.rpc("reserve_many", { requested: ids }));
+    notice();
     for (const id of ids) chosen.delete(id);
   } catch (e) {
     await refresh();
@@ -394,86 +540,137 @@ async function reserve(ids) {
   await ticket();
 }
 function tick() {
-  if (!dialog.open || !$("timer")) return;
-  const s = Math.max(0, seconds() || 0);
-  $("timer").textContent =
-    Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-  if (!s) {
-    $("timer").remove();
-    ticket().catch(fail);
+  const held = active();
+  const left = held ? seconds() : 0;
+  const time = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  const urgent = held && left <= 60;
+  document.body.classList.toggle("holding", !!held);
+  document.body.classList.toggle("urgent", !!urgent);
+  if (held)
+    $("hint").textContent =
+      (urgent ? "Last minute · " : "Seats held for ") + time;
+  else if ($("action").textContent === "Review hold") {
+    notice("Your hold expired. Check My tickets if you paid.");
+    renderSeat();
+    update();
   }
+  if (!dialog.open || !$("timer")) return;
+  $("timer").textContent = time;
+  $("warning").hidden = !urgent;
+  if (!held) renderWallet();
 }
 async function ticket() {
   await refresh();
+  renderWallet();
+  if (
+    mine?.order_id &&
+    !mine.ticket &&
+    (!results.has(mine.id) || results.get(mine.id) === "pending") &&
+    !orders.find((o) => o.id === mine.id)?.issues?.length
+  )
+    await check(mine.id);
+}
+function renderWallet(message = "") {
   const held = active() ? mine : null;
   const prior = tickets;
-  let html = "<h2>My tickets</h2>";
+  const oldPass = message === messages.confirmed ? null : $("pass")?.value;
+  const status = held && results.get(held.id);
+  const inReview =
+    held &&
+    (status === "pending" ||
+      orders.find((o) => o.id === held.id)?.issues?.length);
+  let html =
+    '<section id="wallet"><h2>' +
+    (held ? "Review hold" : "My tickets") +
+    '</h2><p role="status" id="message"></p>';
   if (held) {
     html +=
-      "<p class=reserved>Growling Loud · " +
+      '<div class="progress"><span>Seats</span><span>Review</span><span>Payment</span><span>Ticket</span></div><p class="reserved">Growling Loud · ' +
       seatNames(held.seats) +
-      "</p><div class=countdown>Time left <time id=timer></time></div><button class=primary id=pay>Pay " +
-      total(held.seats) +
-      " · Cashfree Sandbox</button>";
-    if (!held.order_id)
-      html += "<button id=editHold>Release and edit seats</button>";
+      '</p><div class="countdown">Time left <time id="timer"></time></div><p role="alert" id="warning" hidden>Under a minute left on your hold.</p>';
+    if (!inReview && message !== "Checking payment…")
+      html +=
+        '<button class="primary" id="pay">Pay ' +
+        total(held.seats) +
+        " · Cashfree Sandbox</button>";
+    if (!held.order_id && message !== "Checking payment…")
+      html += '<button id="editHold">Release and edit seats</button>';
   } else if (!prior.length) {
     html +=
       "<p>" +
       (mine ? "Your hold expired. " : "") +
-      "Select seats on the map and reserve them to start checkout.</p>";
+      (orders.length
+        ? "Check any recent payment before booking again."
+        : "Select seats on the map and reserve them to start checkout.") +
+      "</p>";
   }
-  if (mine?.order_id && !mine.ticket)
-    html += "<button id=sync>Check payment status</button>";
   if (prior.length) {
     html +=
-      "<label>Confirmed tickets<select id=pass>" +
-      prior
-        .map(
-          (t, i) =>
-            '<option value="' +
-            i +
-            '">Growling Loud · ' +
-            label(t.seat) +
-            (t.checked ? " · Used" : "") +
-            "</option>",
-        )
-        .join("") +
-      "</select></label><div id=qr></div>";
+      '<label>Confirmed tickets<select id="pass"></select></label><div id="qr"></div>';
   }
+  html += '<div id="history"></div></section>';
   show(html);
+  $("message").textContent = message;
   if (held) {
-    bind("pay", async () => {
-      if (mine?.id !== held.id || !active()) return ticket();
-      await checkout();
-    });
+    if ($("pay"))
+      bind("pay", () =>
+        mine?.id === held.id && active() ? checkout() : ticket(),
+      );
     tick();
     if ($("editHold"))
       bind("editHold", async () => {
         await unwrap(db.rpc("release_hold", { bid: held.id }));
         for (const id of held.seats) chosen.add(id);
         await refresh();
+        notice();
         if (chosen.has(held.seats[0])) focusSeat(held.seats[0]);
         dialog.close();
       });
   }
-  if ($("sync")) {
-    const bid = mine.id;
-    bind("sync", async () =>
-      outcome((await payment({ check: true }, bid)).state),
-    );
-  }
   if (prior.length) {
     const pass = $("pass");
-    pass.onchange = async () => {
-      const item = prior[pass.value],
-        target = $("qr");
-      target.replaceChildren();
-      const qr = await QRCode.toDataURL(item.ticket, { width: 320 });
-      if (item !== prior[pass.value]) return;
-      target.innerHTML = `<div class="passPaper"><div class="passTop"><span>Encore</span><strong>${label(item.seat)}</strong></div><span class="passDate">20 Feb 2027 · 7 PM IST</span><img alt="Ticket QR for ${label(item.seat)}" src="${qr}"><code>${item.ticket}</code><p>${item.checked ? "Already checked in" : "Confirmed · ₹199"}</p></div><a class=primary download="Growling-Loud-${label(item.seat)}.png" href="${qr}">Download ${label(item.seat)} QR</a>`;
+    for (const t of prior)
+      pass.add(
+        new Option(
+          "Growling Loud · " + label(t.seat) + (t.checked ? " · Used" : ""),
+          t.seat,
+        ),
+      );
+    if (prior.some((t) => String(t.seat) === oldPass)) pass.value = oldPass;
+    pass.onchange = () => {
+      const target = document.createElement("div");
+      $("qr").replaceChildren(target);
+      renderPass(prior[pass.selectedIndex], target, bind).catch(fail);
     };
-    await pass.onchange();
+    pass.onchange();
+  }
+  for (const [i, o] of orders.entries()) {
+    const row = document.createElement("div");
+    row.className = "paymentRow";
+    const status = document.createElement("p");
+    status.textContent =
+      seatNames(o.seats) +
+      " · " +
+      new Date(o.created).toLocaleString("en-IN") +
+      "\n" +
+      (o.issues
+        ?.map(
+          (issue) =>
+            issueStatus(issue) + " · " + (issue.refund || issue.payment),
+        )
+        .join("\n") ||
+        messages[results.get(o.id)] ||
+        "Payment unconfirmed") +
+      "\n" +
+      o.order_id;
+    const button = document.createElement("button");
+    button.id = "sync" + i;
+    button.textContent = o.issues?.length
+      ? "Check refund status"
+      : "Check payment status";
+    row.append(status, button);
+    $("history").append(row);
+    bind(button.id, () => check(o.id));
   }
 }
 bind("ticket", () => (user ? ticket() : auth(ticket)));
@@ -482,45 +679,32 @@ bind("book", () => {
   return user ? reserve(ids) : auth(() => reserve(ids));
 });
 async function gate() {
-  const rows = await unwrap(db.rpc("gate"));
-  const paid = rows.filter((r) => r.payment).length;
+  refreshDesk = dashboard({
+    show,
+    bind,
+    load: () => unwrap(db.rpc("gate")),
+    scan,
+    icons,
+  });
+  await refreshDesk();
+}
+function scan() {
   show(
-    `<h2>Organizer</h2><p>${paid} paid · ₹${paid * 199} · ${rows.filter((r) => r.state === "Checked in").length} checked in</p><button class=outline id=scan>Scan QR</button><video hidden playsinline muted></video><input aria-label="Ticket code" id=code placeholder="Or paste ticket code"><button class=primary id=admit>Check in</button><button id=reload>Refresh transactions</button><div id=rows></div>`,
+    '<h2>Check in</h2><button class="outline" id="scan">Scan QR</button><video hidden playsinline muted></video><input aria-label="Ticket code" id="code" placeholder="Or paste ticket code"><button class="primary" id="admit">Check in</button><button id="returnDesk">Back to dashboard</button>',
   );
-  for (const r of rows) {
-    const p = document.createElement("p");
-    p.textContent = [
-      r.email,
-      r.seat ? label(r.seat) : null,
-      r.state,
-      new Date(r.created).toLocaleString(),
-      r.order,
-      r.payment,
-      ...(r.issues || []).map(
-        (i) =>
-          i.payment +
-          " " +
-          i.reason +
-          " " +
-          (i.refund || "Refund needs review"),
-      ),
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    $("rows").append(document.createElement("hr"), p);
-  }
-  bind("reload", gate);
+  bind("returnDesk", gate);
   bind("admit", async () => {
     const token = $("code").value.trim();
     if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(token))
       throw Error("Invalid ticket code");
     const result = await unwrap(db.rpc("gate", { token }));
     show(
-      "<h2 id=result></h2><p id=holder></p><button class=primary id=back>Next ticket</button>",
+      "<h2 id=result></h2><p id=holder></p><button class=primary id=back>Next ticket</button><button id=returnDesk>Back to dashboard</button>",
     );
     $("result").textContent = result.result;
     $("holder").textContent = result.email || "";
-    bind("back", gate);
+    bind("back", scan);
+    bind("returnDesk", gate);
   });
   bind("scan", async () => {
     stop();
@@ -561,13 +745,56 @@ async function update() {
     user = db && (await unwrap(db.auth.getSession())).session?.user;
     account();
     await refresh();
+    if (dialog.open && refreshDesk)
+      await refreshDesk().catch(() => {
+        if ($("updated"))
+          $("updated").textContent =
+            "Refresh failed. Retry to see current bookings.";
+      });
   } catch {
     $("count").textContent = "Seat count unavailable";
     $("count").classList.remove("online");
   }
 }
-update();
+let refreshTimer;
+function queueUpdate() {
+  if (document.hidden || refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    update();
+  }, 120);
+}
+if (db) {
+  db.channel("festival")
+    .on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "fest_revision" },
+      queueUpdate,
+    )
+    .subscribe((status) => {
+      live = status === "SUBSCRIBED";
+      $("count").classList.toggle("online", live && remaining != null);
+      queueUpdate();
+    });
+  document.addEventListener("visibilitychange", queueUpdate);
+  window.addEventListener("online", queueUpdate);
+}
+update().then(async () => {
+  const bid = sessionStorage.getItem("encore-checkout");
+  if (!bid || dialog.open || !user) return;
+  sessionStorage.removeItem("encore-checkout");
+  if (mine?.id === bid || orders.some((o) => o.id === bid)) {
+    renderWallet("Checking payment…");
+    try {
+      await check(bid);
+    } catch (e) {
+      renderWallet();
+      fail(e);
+    }
+  }
+});
+let polls = 0;
 setInterval(() => {
-  if (!document.hidden) update();
+  if (!document.hidden && (!live || ++polls % 6 === 0)) update();
 }, 10000);
 setInterval(tick, 1000);

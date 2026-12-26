@@ -38,6 +38,8 @@ Deno.test(
     };
     let confirmations = 0,
       refunds = 0;
+    let refundStatus = "PENDING";
+    let attempted = false;
     const mock = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const body = JSON.parse(String(init?.body || "{}"));
@@ -50,7 +52,10 @@ Deno.test(
         if (body.valid) confirmations++;
         return Response.json(body.valid ? "confirmed" : "refund");
       }
-      if (url.endsWith("/log_refund")) return Response.json(null);
+      if (url.endsWith("/track_refund")) {
+        assert.equal(body.status, refundStatus);
+        return Response.json(null);
+      }
       assert.ok(url.startsWith("https://sandbox.cashfree.com/pg/orders"));
       if (url.endsWith("/orders")) {
         assert.equal(body.order_amount, 398);
@@ -59,11 +64,26 @@ Deno.test(
         return Response.json(order);
       }
       if (url.endsWith("/" + oid)) return Response.json(order);
-      if (url.endsWith("/payments")) return Response.json([payment]);
+      if (url.endsWith("/payments")) {
+        return Response.json(attempted ? [payment] : []);
+      }
+      if (url.endsWith("/refunds/refund_12345")) {
+        return refunds
+          ? Response.json({
+            refund_id: "refund_12345",
+            order_id: oid,
+            refund_status: refundStatus,
+          })
+          : new Response(null, { status: 404 });
+      }
       if (url.endsWith("/refunds")) {
         assert.equal(body.refund_amount, payment.payment_amount);
         refunds++;
-        return Response.json({ refund_id: body.refund_id });
+        return Response.json({
+          refund_id: body.refund_id,
+          order_id: oid,
+          refund_status: refundStatus,
+        });
       }
       throw Error("Unexpected request");
     };
@@ -93,6 +113,10 @@ Deno.test(
       booking.uid = "owner";
       assert.equal((await (await invoke()).json()).session, "session");
       assert.equal((await (await invoke(true)).json()).state, "unpaid");
+      attempted = true;
+      payment.payment_status = "PENDING";
+      assert.equal((await (await invoke()).json()).state, "pending");
+      payment.payment_status = "SUCCESS";
       const raw = JSON.stringify({
         type: "PAYMENT_SUCCESS_WEBHOOK",
         data: { order: { order_id: oid } },
@@ -117,7 +141,10 @@ Deno.test(
         Date.now() + 600000,
       ).toISOString();
       assert.equal((await post(raw, headers)).status, 200);
-      assert.equal(refunds, 2);
+      assert.equal(refunds, 1);
+      refundStatus = "SUCCESS";
+      assert.equal((await (await invoke(true)).json()).state, "refunded");
+      assert.equal(refunds, 1);
       assert.equal(confirmations, 1);
     } finally {
       globalThis.fetch = originalFetch;
