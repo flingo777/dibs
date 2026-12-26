@@ -273,16 +273,6 @@ main {
   pointer-events: none;
   text-shadow: 0 1px 5px #111113;
 }
-#tooltip {
-  position: absolute;
-  pointer-events: none;
-  transform: translate(-50%, -100%);
-  padding: 5px 10px;
-  background: #f5f5f9;
-  color: #1c1c20;
-  border-radius: 6px;
-  font: 13px var(--mono);
-}
 .legend {
   gap: 21px;
   font-size: 13px;

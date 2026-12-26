@@ -120,6 +120,9 @@ export function mount(change) {
   let last = 0,
     t = 0,
     previewSeat = { ...seats[selected - 1] };
+  let activeUntil = 0,
+    stageScreen,
+    lastStage = -Infinity;
   const ripple = [];
   const emphasis = new Float32Array(101);
   const pop = new Float32Array(101);
@@ -140,16 +143,16 @@ export function mount(change) {
     );
     let sway = 0;
     for (const { at, from } of ripple) {
-      const delay = Math.hypot(from.r - r, from.n - n) * 0.056;
-      const u = clamp((t - at - delay) / 0.4, 0, 1);
-      sway += (sin(u * Math.PI) * 0.14) / (1 + delay * 4);
+      const delay = Math.hypot(from.r - r, from.n - n) * 0.038;
+      const u = clamp((t - at - delay) / 0.46, 0, 1);
+      sway += (sin(u * Math.PI) ** 2 * 0.105) / (1 + delay * 4);
     }
     const phase = t * 1.4 - r * 0.57 - n * 0.28;
     const drift =
       0.045 *
       Math.sin(phase) *
       Math.pow(0.5 + 0.5 * cos(t * 0.76 - 0.4 * r), 2);
-    return (intro - 1) * 0.48 + Math.min(0.2, sway) + drift;
+    return (intro - 1) * 0.48 + Math.min(0.16, sway) + drift;
   }
   function size(el) {
     const w = el.clientWidth,
@@ -374,7 +377,7 @@ export function mount(change) {
       const own = picks.has(id);
       const state = taken.has(id) ? 2 : own ? 1 : 0;
       const k = emphasis[id];
-      const bump = paused ? 0 : Math.sin(pop[id] * Math.PI);
+      const bump = paused ? 0 : sin(pop[id] * Math.PI) ** 2;
       const flow = pov ? 0 : chairMotion(id, r, n);
       const enter = paused
         ? 1
@@ -383,7 +386,7 @@ export function mount(change) {
           );
       const dy = -(1 - rear) * ch * (flow + 0.12 * k + 0.065 * own);
       const grow =
-        1 + (1 - rear) * (0.06 * k + 0.13 * bump - 0.24 * (1 - enter));
+        1 + (1 - rear) * (0.06 * k + 0.095 * bump - 0.24 * (1 - enter));
       if (labels && (n === 0 || n === 9)) {
         c.globalAlpha = labels;
         c.textAlign = "center";
@@ -424,15 +427,15 @@ export function mount(change) {
         c.drawImage(chairs[4], -cw * 0.5, -ch * 0.5, cw, ch);
       }
       c.restore();
-      if (labels && (state === 1 || k > 0.5) && cw >= 23) {
+      if (labels && (state === 1 || hover === id)) {
         c.globalAlpha = labels;
         c.textAlign = "center";
-        c.fillStyle = "#111113";
+        c.fillStyle = state === 2 ? "#fff" : "#111113";
         c.font =
           "600 " +
           clamp(Math.min(cw * 0.34, ch * 0.34), 8, 16) +
           'px "JetBrains Mono",monospace';
-        c.fillText(label(id), u, v + dy + ch * 0.26);
+        c.fillText(label(id), u, v + dy + ch * 0.26, cw * 0.84);
         c.globalAlpha = 1;
       }
       if (!pov && !flight) {
@@ -543,6 +546,7 @@ export function mount(change) {
       flight ||
       drag ||
       ripple.length > 0 ||
+      t < activeUntil ||
       Math.abs(target - angle) +
         Math.abs(tilt - lift) +
         Math.abs(zoom - scale) >
@@ -551,13 +555,13 @@ export function mount(change) {
     if (
       document.hidden ||
       document.querySelector("dialog").open ||
-      (!dirty && (paused || now - last < (moving ? 15 : 32)))
+      (!dirty && (paused || (!moving && now - last < 32)))
     )
       return;
     const dt = Math.min(90, now - last);
     last = now;
     if (!paused) t += dt / 1000;
-    while (ripple.length && t - ripple[0].at > 1.2) ripple.shift();
+    while (ripple.length && t - ripple[0].at > 0.95) ripple.shift();
     for (const { id } of seats) {
       pop[id] = Math.max(0, pop[id] - dt / 360);
       const hot = hover === id && !taken.has(id) ? 1 : 0;
@@ -584,14 +588,19 @@ export function mount(change) {
       previewSeat[key] += (to[key] - previewSeat[key]) * follow;
 
     hits = [];
-    const { screen, addTitle } = stage(t);
-    if (!document.body.classList.contains("wide")) {
-      if (mode === "eye") drawLocator();
-      else paint(mini, screen, true);
+    // Let chair motion run at display refresh rate independently of the LED art.
+    if (!stageScreen || paused || now - lastStage >= 32) {
+      const { screen, addTitle } = stage(t);
+      if (!document.body.classList.contains("wide")) {
+        if (mode === "eye") drawLocator();
+        else paint(mini, screen, true);
+      }
+      addTitle();
+      stageScreen = screen;
+      lastStage = now;
     }
-    addTitle();
     if (mode === "plan") drawMap();
-    else paint($scene, screen, false);
+    else paint($scene, stageScreen, false);
 
     dirty = false;
   }
@@ -644,7 +653,6 @@ export function mount(change) {
     $("help").querySelector("span").textContent = pov
       ? "Drag to look around"
       : "Drag to rotate";
-    $("tooltip").hidden = true;
     $("peek").textContent = pov
       ? "Back to seats"
       : "View from " + label(selected);
@@ -753,7 +761,6 @@ export function mount(change) {
     if (!e.isPrimary || e.button !== 0 || flight) return;
     $scene.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, a: target, b: tilt, id: hit(e)?.id };
-    $("tooltip").hidden = true;
   };
   $scene.onpointermove = (e) => {
     if (!e.isPrimary) return;
@@ -778,30 +785,26 @@ export function mount(change) {
       }
       return;
     }
-    const h = hit(e);
-    hover = h?.id;
-    dirty = true;
+    const next = hit(e)?.id ?? 0;
+    if (next !== hover) {
+      hover = next;
+      activeUntil = t + 0.4;
+      dirty = true;
+    }
     $scene.style.cursor =
       hover && canSelect(hover)
         ? "pointer"
         : mode === "plan"
           ? "default"
           : "grab";
-    const tip = $("tooltip");
-    tip.hidden = !h;
-    if (h) {
-      tip.textContent = label(h.id) + (taken.has(h.id) ? " · Taken" : "");
-      tip.style.left = h.u + "px";
-      tip.style.top = h.v - h.h * 0.56 + "px";
-    }
   };
   $scene.onpointerup = (e) => {
     if (!drag || !e.isPrimary) return;
     if (!drag.moved && drag.id) {
       choose(drag.id, true);
     }
+    if (drag.moved || e.pointerType !== "mouse") hover = 0;
     drag = null;
-    hover = 0;
     dirty = true;
   };
   $scene.onpointercancel = () => {
@@ -809,7 +812,7 @@ export function mount(change) {
   };
   $scene.onpointerleave = () => {
     hover = 0;
-    $("tooltip").hidden = true;
+    activeUntil = t + 0.4;
     dirty = true;
   };
   $scene.onkeydown = (e) => {
@@ -837,7 +840,11 @@ export function mount(change) {
     selected = id;
     taken = new Set(unavailable);
     for (const seat of chosen) if (!picks.has(seat)) pulse(seat);
-    for (const seat of picks) if (!chosen.has(seat)) pop[seat] = 1;
+    for (const seat of picks)
+      if (!chosen.has(seat) && !paused) {
+        pop[seat] = 1;
+        activeUntil = t + 0.4;
+      }
     picks = new Set(chosen);
     dirty = true;
     $("viewLabel").textContent =
