@@ -17,12 +17,13 @@ Deno.test(
     const booking = {
       id: bid,
       uid: "owner",
+      seats: [4, 5],
       order_id: "",
       expires: new Date(Date.now() + 300000).toISOString(),
     };
     const order = {
       order_id: oid,
-      order_amount: 199,
+      order_amount: 398,
       order_currency: "INR",
       order_status: "ACTIVE",
       payment_session_id: "session",
@@ -30,7 +31,7 @@ Deno.test(
     const payment = {
       order_id: oid,
       cf_payment_id: "12345",
-      payment_amount: 199,
+      payment_amount: 398,
       payment_currency: "INR",
       payment_status: "SUCCESS",
       payment_completion_time: new Date().toISOString(),
@@ -52,7 +53,7 @@ Deno.test(
       if (url.endsWith("/log_refund")) return Response.json(null);
       assert.ok(url.startsWith("https://sandbox.cashfree.com/pg/orders"));
       if (url.endsWith("/orders")) {
-        assert.equal(body.order_amount, 199);
+        assert.equal(body.order_amount, 398);
         assert.equal(body.order_id, oid);
         assert.equal(new Headers(init?.headers).get("x-idempotency-key"), bid);
         return Response.json(order);
@@ -108,10 +109,10 @@ Deno.test(
       order.order_status = "PAID";
       assert.equal((await (await invoke(true)).json()).state, "confirmed");
       assert.equal(confirmations, 1);
-      payment.payment_amount = 1;
+      payment.payment_amount = 199;
       assert.equal((await post(raw, headers)).status, 200);
       assert.equal(refunds, 1);
-      payment.payment_amount = 199;
+      payment.payment_amount = 398;
       payment.payment_completion_time = new Date(
         Date.now() + 600000,
       ).toISOString();

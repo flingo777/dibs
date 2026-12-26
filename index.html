@@ -28,7 +28,7 @@
       <span class="festival">Campus Fest 2027</span>
       <nav>
         <button id="desk" hidden>Organizer</button
-        ><button id="ticket"><i data-lucide="ticket"></i>My ticket</button
+        ><button id="ticket"><i data-lucide="ticket"></i>My tickets</button
         ><button id="account" class="outline">
           <i data-lucide="user-round"></i><span id="accountText">Sign in</span>
         </button>
@@ -38,7 +38,7 @@
       <section id="venue" aria-label="Choose a seat">
         <canvas
           id="scene"
-          aria-label="3D venue. Drag to rotate. Use arrow keys to select seats, Enter to preview, Escape to return."
+          aria-label="3D venue. Drag to rotate. Use arrow keys to move, Space to toggle seats, Enter to preview, Escape to return."
           tabindex="0"
         ></canvas>
         <div class="controls">
@@ -75,7 +75,7 @@
           <div id="povInfo" class="surface" hidden>
             <button id="prev" aria-label="Previous available seat">
               <i data-lucide="chevron-left"></i></button
-            ><span id="viewLabel"></span
+            ><button id="viewLabel"></button
             ><button id="next" aria-label="Next available seat">
               <i data-lucide="chevron-right"></i>
             </button>
@@ -114,9 +114,10 @@
         </section>
         <section class="selection">
           <div class="seatTitle">
-            <h2>Your seat</h2>
+            <h2>Your seats</h2>
             <span id="count">Checking seats…</span>
           </div>
+          <div id="basket" aria-live="polite"></div>
           <div class="choices">
             <label
               >Row<select id="row" aria-label="Row"></select
@@ -125,6 +126,7 @@
               >Seat<select id="num" aria-label="Seat"></select
               ><i data-lucide="chevron-down"></i
             ></label>
+            <button id="addSeat" class="outline">Add</button>
           </div>
           <button id="preview" aria-label="Explore view from seat">
             <canvas id="mini"></canvas
@@ -136,8 +138,8 @@
         </section>
         <section class="pay">
           <div class="total">
-            <span aria-live="polite" id="summary">1 ticket</span
-            ><strong>₹199</strong>
+            <span aria-live="polite" id="summary">₹199 per ticket</span
+            ><strong id="price">₹0</strong>
           </div>
           <button id="book" class="primary">
             <span id="action">Reserve seat</span

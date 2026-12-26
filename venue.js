@@ -94,10 +94,10 @@ function makeChair(high, mid, shade, rim, rear = false) {
   return c.canvas;
 }
 const chairs = [
-  makeChair("#88888c", "#535357", "#2a2a2e", "#a4a4a8"),
-  makeChair("#ffffff", "#f1f1f5", "#a7a7ab", "#ffffff"),
-  makeChair("#242428", "#19191d", "#121215", "#333337"),
-  makeChair("#cdcdd1", "#959599", "#69696d", "#f0f0f4"),
+  makeChair("#51bf84", "#258555", "#12422e", "#78dca1"),
+  makeChair("#caf0ff", "#86ceff", "#438dc9", "#dcf6ff"),
+  makeChair("#777982", "#505159", "#2d2e34", "#90919a"),
+  makeChair("#aefac8", "#70d398", "#399367", "#c7f6d7"),
   makeChair("#5a5a5e", "#303034", "#161619", "#747478", true),
 ];
 const $scene = $("scene"),
@@ -106,7 +106,7 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 export function mount(change) {
   let selected = 45,
     taken = new Set(),
-    locked = false,
+    picks = new Set(),
     hover = 0,
     mode = "orbit",
     previous = "orbit";
@@ -326,9 +326,8 @@ export function mount(change) {
     }
     rendered.sort((m, n) => n.d - m.d);
     for (const { u, v, d, cw, ch, id, r, n } of rendered) {
-      const own = id === selected;
-      const state =
-        taken.has(id) && (!own || !locked) ? 2 : own ? 1 : hover === id ? 3 : 0;
+      const own = picks.has(id);
+      const state = taken.has(id) ? 2 : own ? 1 : hover === id ? 3 : 0;
       if (!pov) {
         if (n === 0 || n === 9) {
           c.textAlign = "center";
@@ -399,21 +398,19 @@ export function mount(change) {
       }
       c.beginPath();
       c.roundRect(u - s / 2, v - s / 2, s, s, s * 0.23);
-      c.fillStyle =
-        id === selected && (locked || !taken.has(id))
-          ? "#fafafe"
-          : taken.has(id)
-            ? "#49494d"
-            : hover === id
-              ? "#d9d9dd"
-              : "#454549";
+      c.fillStyle = picks.has(id)
+        ? "#93d5ff"
+        : taken.has(id)
+          ? "#505159"
+          : hover === id
+            ? "#8ae5ad"
+            : "#26774d";
       c.fill();
-      c.fillStyle =
-        taken.has(id) && id !== selected
-          ? "#7e7e82"
-          : id === selected || hover === id
-            ? "#1e1e22"
-            : "#ececf0";
+      c.fillStyle = taken.has(id)
+        ? "#c0c1c7"
+        : picks.has(id) || hover === id
+          ? "#1e1e22"
+          : "#ececf0";
       c.fillText(n + 1, u, v + 4);
       hits.push({ id, u, v, w: dx, h: gap });
     }
@@ -483,15 +480,14 @@ export function mount(change) {
         { duration: 370, easing: "ease-out" },
       );
   }
-  const canSelect = (id) => !locked && !taken.has(id);
-  function choose(id) {
+  const canSelect = (id) => !taken.has(id);
+  function choose(id, toggle = false) {
     if (!canSelect(id)) return;
     selected = id;
     dirty = true;
-    change(id);
+    change(id, toggle);
   }
   function step(by) {
-    if (locked) return;
     for (let i = 1; i <= 100; i++) {
       const id = ((((selected - 1 + i * by) % 100) + 100) % 100) + 1;
       if (id !== selected && canSelect(id)) {
@@ -531,6 +527,7 @@ export function mount(change) {
   };
   $("expand").onclick = wide;
   $("backView").onclick = () => setMode(previous);
+  $("viewLabel").onclick = () => choose(selected, true);
   $("prev").onclick = () => step(-1);
   $("next").onclick = () => step(1);
   $("preview").onclick = () => {
@@ -556,14 +553,22 @@ export function mount(change) {
   function hit(e) {
     const rect = $scene.getBoundingClientRect();
     const { clientX: x, clientY: y } = e;
-    return hits.findLast(
-      (a) =>
-        Math.abs(x - rect.left - a.u) < a.w * 0.5 &&
-        Math.abs(y - rect.top - a.v) < a.h * 0.53,
-    );
+    let best,
+      distance = Infinity;
+    for (const seat of hits) {
+      const dx = (x - rect.left - seat.u) / seat.w,
+        dy = (y - rect.top - seat.v) / seat.h;
+      if (Math.abs(dx) > 0.53 || Math.abs(dy) > 0.55) continue;
+      const score = dx * dx + dy * dy;
+      if (score < distance) {
+        best = seat;
+        distance = score;
+      }
+    }
+    return best;
   }
   $scene.onpointerdown = (e) => {
-    if (!e.isPrimary) return;
+    if (!e.isPrimary || e.button !== 0) return;
     $scene.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, a: target, b: tilt, id: hit(e)?.id };
     $("tooltip").hidden = true;
@@ -603,8 +608,7 @@ export function mount(change) {
     const tip = $("tooltip");
     tip.hidden = !h;
     if (h) {
-      tip.textContent =
-        label(h.id) + (taken.has(h.id) && selected !== h.id ? " · Taken" : "");
+      tip.textContent = label(h.id) + (taken.has(h.id) ? " · Taken" : "");
       tip.style.left = h.u + "px";
       tip.style.top = h.v - h.h * 0.56 + "px";
     }
@@ -612,8 +616,7 @@ export function mount(change) {
   $scene.onpointerup = (e) => {
     if (!drag || !e.isPrimary) return;
     if (!drag.moved && drag.id) {
-      if (drag.id === selected) setMode("eye");
-      else choose(drag.id);
+      choose(drag.id, true);
     }
     drag = null;
     hover = 0;
@@ -635,6 +638,10 @@ export function mount(change) {
       e.preventDefault();
       step(delta);
     }
+    if (e.key === " ") {
+      e.preventDefault();
+      if (!e.repeat) choose(selected, true);
+    }
     if (e.key === "Enter") setMode(mode === "eye" ? previous : "eye");
   };
   window.addEventListener("keydown", (e) => {
@@ -644,14 +651,16 @@ export function mount(change) {
     }
   });
   requestAnimationFrame(frame);
-  return (id, unavailable, fixed) => {
+  return (id, unavailable, chosen) => {
     selected = id;
     taken = new Set(unavailable);
-    locked = fixed;
+    picks = new Set(chosen);
     dirty = true;
-    $("viewLabel").textContent = "Seat " + label(id);
+    $("viewLabel").textContent =
+      (picks.has(id) ? "Remove " : "Add ") + label(id);
+    $("viewLabel").disabled = taken.has(id);
     $("peek").textContent =
       mode === "eye" ? "Back to seats" : "View from " + label(id);
-    $("prev").disabled = $("next").disabled = locked || taken.size >= 99;
+    $("prev").disabled = $("next").disabled = taken.size >= 99;
   };
 }

@@ -11,7 +11,9 @@ test("capacity, expiry, payment and entry invariants", async () => {
   await db.exec(
     readFileSync("supabase/migrations/20261226000000_booking.sql", "utf8") +
       "\n" +
-      readFileSync("supabase/migrations/20261226010000_seats.sql", "utf8"),
+      readFileSync("supabase/migrations/20261226010000_seats.sql", "utf8") +
+      "\n" +
+      readFileSync("supabase/migrations/20261226020000_group.sql", "utf8"),
   );
   const one = async (sql, args = []) =>
     Object.values((await db.query(sql, args)).rows[0])[0];
@@ -22,7 +24,7 @@ test("capacity, expiry, payment and entry invariants", async () => {
     );
   const reserve = () => one("select reserve()");
   await login(1);
-  await assert.rejects(one("select reserve(101)"), /Invalid seat/);
+  await assert.rejects(one("select reserve(101)"), /Invalid or duplicate/);
   const held = await one("select reserve(45)");
   assert.equal(held, await one("select reserve(45)"));
   await assert.rejects(one("select reserve(44)"), /already have/);
@@ -57,5 +59,51 @@ test("capacity, expiry, payment and entry invariants", async () => {
   const scan = () => one("select gate($1)", [status.mine.ticket]);
   assert.equal((await scan()).result, "Admit");
   assert.equal((await scan()).result, "Already checked in");
+  // A paid account can reserve more without disturbing the first QR.
+  await db.exec("update fest.bookings set expires=now() where ticket is null");
+  const group = (ids) => one("select reserve_many($1::integer[])", [ids]);
+  await assert.rejects(group([3, 3]), /duplicate/);
+  await assert.rejects(group([3, 100]), /just reserved/);
+  assert.equal((await one("select fest_status()")).remaining, 99);
+  const temp = await group([3, 4]);
+  await one("select release_hold($1)", [temp]);
+  const groupId = await group([5, 6]);
+  assert.equal(await group([6, 5]), groupId);
+  await login(1);
+  await assert.rejects(group([6, 7]), /just reserved/);
+  await login(101);
+  const record = await one("select payment_record($1,'pair')", [groupId]);
+  assert.deepEqual(record.seats, [5, 6]);
+  await assert.rejects(
+    one("select release_hold($1)", [groupId]),
+    /checkout started/,
+  );
+  for (let i = 0; i < 2; i++)
+    assert.equal(
+      await one("select settle('pair','payment2',true)"),
+      "confirmed",
+    );
+  const passes = (await one("select fest_status()")).tickets;
+  assert.equal(new Set(passes.map((t) => t.ticket)).size, 3);
+  for (const t of passes.filter((p) => p.seat !== 100)) {
+    assert.equal((await one("select gate($1)", [t.ticket])).result, "Admit");
+    assert.equal(
+      (await one("select gate($1)", [t.ticket])).result,
+      "Already checked in",
+    );
+  }
+  const stale = await group([7, 8]);
+  await one("select payment_record($1,'expiredpair')", [stale]);
+  await db.exec("update fest.bookings set expires=now() where ticket is null");
+  await login(1);
+  await group([8]);
+  assert.equal(
+    await one("select settle('expiredpair','latepair',true)"),
+    "refund",
+  );
+  assert.deepEqual(
+    (await one("select fest_status()")).taken.sort((a, b) => a - b),
+    [5, 6, 8, 100],
+  );
   await db.close();
 });

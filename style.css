@@ -255,16 +255,16 @@ main {
   width: 12px;
   height: 12px;
   border-radius: 4px;
-  background: #505054;
-  border: 1px solid #858589;
+  background: #309962;
+  border: 1px solid #63c88e;
 }
 .legend span:nth-child(2):before {
-  background: var(--accent);
-  border-color: #d8d8dc;
+  background: #93d5ff;
+  border-color: #cef0ff;
 }
 .legend span:last-child:before {
-  background: #222226;
-  border-color: #3f3f43;
+  background: #505159;
+  border-color: #80818a;
 }
 #povInfo {
   font: 14px var(--mono);
@@ -820,5 +820,114 @@ input {
   }
   #preview > span {
     padding-inline: 9px;
+  }
+}
+#basket {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 12px 0;
+  max-height: 77px;
+  overflow: auto;
+  min-height: 32px;
+}
+#basket button {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+#basket button[aria-label] {
+  border: 1px solid #93d5ff44;
+  background: #93d5ff12;
+  color: #a3dcff;
+  font-family: var(--mono);
+}
+#pass {
+  position: static;
+  appearance: auto;
+  margin: 9px 0 16px;
+  padding: 12px;
+  font:
+    15px "Inter Variable",
+    sans-serif;
+}
+#qr a {
+  display: block;
+  text-align: center;
+}
+.choices {
+  grid-template-columns: 1fr 1fr auto;
+  gap: 7px;
+  margin-top: 10px;
+}
+.choices label {
+  height: 43px;
+  font-size: 13px;
+  padding-left: 10px;
+}
+.choices select {
+  padding: 0 18px 0 45px;
+  font-size: 15px;
+}
+.choices svg {
+  right: 6px;
+  width: 15px;
+}
+#addSeat {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+#viewLabel {
+  font-size: 13px;
+  min-width: 72px;
+}
+@media (max-width: 900px) {
+  #basket {
+    grid-column: 1/-1;
+    margin: 0;
+    min-height: 24px;
+  }
+  .choices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .choices label {
+    font-size: 11px;
+    padding-left: 7px;
+    height: 38px;
+  }
+  .choices select {
+    padding: 0 0 0 37px;
+    font-size: 14px;
+  }
+  .choices svg {
+    display: none;
+  }
+  #addSeat {
+    grid-column: 1/-1;
+  }
+  .selection {
+    gap: 9px;
+  }
+}
+@media (min-width: 901px) and (max-height: 820px) {
+  aside section {
+    padding: 14px 0;
+  }
+  #basket {
+    margin: 6px 0;
+  }
+}
+@media (max-width: 460px) {
+  #venue {
+    height: clamp(380px, 51svh, 530px);
+  }
+  .choices label {
+    padding-left: 6px;
+  }
+  .choices select {
+    padding-left: 35px;
   }
 }

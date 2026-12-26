@@ -67,11 +67,12 @@ async function reconcile(oid: string) {
     throw Error("Unmatched reservation");
   const completed = Date.parse(p.payment_completion_time || p.payment_time);
   if (!Number.isFinite(completed)) throw Error("Missing payment time");
+  const total = 199 * booking.seats.length;
   const valid =
     completed <= Date.parse(booking.expires) &&
-    order.order_amount === 199 &&
+    order.order_amount === total &&
     order.order_currency === "INR" &&
-    p.payment_amount === 199 &&
+    p.payment_amount === total &&
     p.payment_currency === "INR";
   const state = await rpc("settle", { oid, pid, valid });
   if (state === "refund") {
@@ -130,7 +131,7 @@ Deno.serve(async (req) => {
         "",
         {
           order_id: oid,
-          order_amount: 199,
+          order_amount: 199 * b.seats.length,
           order_currency: "INR",
           order_expiry_time: new Date(
             Date.parse(b.expires) + 16 * 60000,

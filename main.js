@@ -114,69 +114,103 @@ async function refresh() {
   taken = s.taken || [];
   $("count").textContent = remaining + " available";
   $("count").classList.add("online");
-  if (active() || mine?.ticket) selected = mine.seat || selected;
-  else if (taken.includes(selected) && remaining)
+  tickets = s.tickets || [];
+  for (const id of chosen) if (taken.includes(id)) chosen.delete(id);
+  if (taken.includes(selected) && remaining)
     selected = seats.find((id) => !taken.includes(id));
   renderSeat();
 }
 const seats = Array.from({ length: 100 }, (_, i) => i + 1);
 let selected = 45,
-  taken = [];
-const drawSeat = mount((id) => {
+  taken = [],
+  tickets = [];
+// The camera focus and the checkout selection are independent.
+const chosen = new Set();
+const drawSeat = mount(focusSeat);
+function focusSeat(id, toggle = false) {
+  if (taken.includes(id)) return;
   selected = id;
+  if (toggle) {
+    if (chosen.has(id)) chosen.delete(id);
+    else chosen.add(id);
+  }
   renderSeat();
-});
-function renderSeat() {
-  const fixed = !!(mine?.ticket || active());
-  const row = Math.floor((selected - 1) / 10);
-  $("row").innerHTML = seats
-    .slice(0, 10)
-    .map(
-      (_, i) =>
-        '<option value="' +
-        i +
-        '" ' +
-        (seats.slice(i * 10, i * 10 + 10).every((n) => taken.includes(n)) &&
-        !fixed
-          ? "disabled"
-          : "") +
-        ">" +
-        String.fromCharCode(65 + i) +
-        "</option>",
-    )
-    .join("");
-  $("row").value = row;
-  $("num").innerHTML = seats
-    .slice(row * 10, row * 10 + 10)
-    .map(
-      (id) =>
-        '<option value="' +
-        id +
-        '" ' +
-        (taken.includes(id) && !fixed ? "disabled" : "") +
-        ">" +
-        (((id - 1) % 10) + 1) +
-        "</option>",
-    )
-    .join("");
-  $("num").value = selected;
-  $("row").disabled = $("num").disabled = fixed || remaining === 0;
-  $("summary").textContent = "1 ticket · " + label(selected);
-  $("action").textContent = mine?.ticket
-    ? "View ticket"
-    : active()
-      ? "Continue booking"
-      : remaining === 0
-        ? "Sold out"
-        : "Reserve " + label(selected);
-  $("book").disabled = !fixed && remaining === 0;
-  $("hint").textContent = mine?.ticket
-    ? "Booking confirmed"
-    : active()
-      ? "Your seat is reserved"
-      : "Seat held for 5 minutes at checkout";
-  drawSeat(selected, taken, fixed);
 }
+const seatNames = (ids) => ids.map(label).join(", ");
+const total = (ids) => "₹" + (ids.length * 199).toLocaleString("en-IN");
+function renderSeat() {
+  const basket = $("basket");
+  basket.replaceChildren();
+  if (!chosen.size)
+    basket.textContent =
+      remaining === 0
+        ? "All seats are currently taken."
+        : "Click seats to add or remove them.";
+  for (const id of chosen) {
+    const chip = document.createElement("button");
+    chip.textContent = label(id) + " ×";
+    chip.setAttribute("aria-label", "Remove " + label(id));
+    chip.onclick = () => focusSeat(id, true);
+    basket.append(chip);
+  }
+  if (chosen.size > 1) {
+    const clear = document.createElement("button");
+    clear.textContent = "Clear";
+    clear.onclick = () => {
+      chosen.clear();
+      renderSeat();
+    };
+    basket.append(clear);
+  }
+  const row = Math.floor((selected - 1) / 10);
+  for (const el of [$("row"), $("num")]) {
+    const options =
+      el === $("row")
+        ? seats
+            .slice(0, 10)
+            .map((_, i) => [
+              i,
+              String.fromCharCode(65 + i),
+              seats.slice(i * 10, i * 10 + 10).every((n) => taken.includes(n)),
+            ])
+        : seats
+            .slice(row * 10, row * 10 + 10)
+            .map((n) => [n, ((n - 1) % 10) + 1, taken.includes(n)]);
+    el.replaceChildren(
+      ...options.map(([value, text, disabled]) => {
+        const opt = new Option(text, value);
+        opt.disabled = disabled;
+        return opt;
+      }),
+    );
+    el.disabled = remaining === 0;
+  }
+  $("row").value = row;
+  $("num").value = selected;
+  $("addSeat").textContent = chosen.has(selected) ? "Remove" : "Add";
+  $("addSeat").disabled = remaining === 0;
+  const held = active();
+  const items = held ? mine.seats : [...chosen];
+  $("summary").textContent = items.length
+    ? items.length +
+      (items.length === 1 ? " ticket" : " tickets") +
+      (held ? " held" : "")
+    : "₹199 per ticket";
+  $("price").textContent = total(items);
+  $("action").textContent = held
+    ? "Review hold"
+    : remaining === 0
+      ? "Sold out"
+      : items.length === 1
+        ? "Reserve " + label(items[0])
+        : "Reserve seats";
+  $("book").disabled = !held && (!items.length || remaining === 0);
+  $("hint").textContent = held
+    ? "Complete your current hold first"
+    : "Seats held for 5 minutes at checkout";
+  drawSeat(selected, taken, chosen);
+}
+$("addSeat").onclick = () => focusSeat(selected, true);
 $("row").onchange = () => {
   const first = Number($("row").value) * 10;
   const desired = first + ((selected - 1) % 10) + 1;
@@ -243,17 +277,17 @@ bind("account", () => {
 });
 bind("info", () =>
   show(
-    "<h2>After Hours</h2><p>The Wildcards · Campus Fest 2027<br>20 February · 7:00–9:30 PM IST<br>Open Air Theatre, Main Campus</p><p>Doors open at 6:30 PM. Bring your college ID and the QR code under My ticket.</p><p>Select one seat and open the preview to look around. The 3D theatre is a simulation. Actual sightlines may vary.</p><p>Complete Cashfree Sandbox checkout within five minutes. One ticket per account.</p>",
+    "<h2>After Hours</h2><p>The Wildcards · Campus Fest 2027<br>20 February · 7:00–9:30 PM IST<br>Open Air Theatre, Main Campus</p><p>Doors open at 6:30 PM. Bring your college ID and the QR code under My tickets.</p><p>Click each available seat to add or remove it. Open the preview to look around. The 3D theatre is a simulation. Actual sightlines may vary.</p><p>Complete Cashfree Sandbox checkout within five minutes. Each seat gets its own QR code.</p>",
   ),
 );
-async function payment(body) {
+async function payment(body, bid = mine.id) {
   const { data, error } = await db.functions.invoke("payment", {
-    body: { bid: mine.id, ...body },
+    body: { bid, ...body },
   });
   if (error)
     throw Error(
       (await error.context?.json?.().catch(() => null))?.message ||
-        "Could not verify payment. Check My ticket before retrying.",
+        "Could not verify payment. Check My tickets before retrying.",
     );
   return data;
 }
@@ -267,11 +301,12 @@ async function outcome(state) {
         pending: "Payment pending",
         unpaid: "No successful payment",
       }[state] || "Checking payment") +
-      "</h2><p>Check My ticket for updates. If you completed payment, do not pay again. Contact the organizer with your payment ID if needed.</p>",
+      "</h2><p>Check My tickets for updates. If you completed payment, do not pay again. Contact the organizer with your payment ID if needed.</p>",
   );
 }
 async function checkout() {
-  const order = await payment({});
+  const bid = mine.id;
+  const order = await payment({}, bid);
   if (order.state) return outcome(order.state);
   if (!window.Cashfree)
     await new Promise((resolve, reject) => {
@@ -299,20 +334,18 @@ async function checkout() {
   } finally {
     clearTimeout(cutoff);
   }
-  const { state } = await payment({ check: true });
+  const { state } = await payment({ check: true }, bid);
   if (state === "unpaid" && result?.error) return ticket();
   await outcome(state);
 }
-async function reserve(requested = selected) {
-  if (!db) throw Error("Booking service is not configured yet.");
+async function reserve(ids) {
+  if (!ids.length || active()) return ticket();
   try {
-    await unwrap(db.rpc("reserve", { requested }));
+    await unwrap(db.rpc("reserve_many", { requested: ids }));
+    for (const id of ids) chosen.delete(id);
   } catch (e) {
     await refresh();
-    if ($("reserve"))
-      show(
-        "<h2>Seat unavailable</h2><p>Close this window and select another seat.</p>",
-      );
+    show("<h2>Review your seats</h2>");
     throw e;
   }
   await ticket();
@@ -322,58 +355,89 @@ function tick() {
   const s = Math.max(0, seconds() || 0);
   $("timer").textContent =
     Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-  if (!s) ticket().catch(fail);
+  if (!s) {
+    $("timer").remove();
+    ticket().catch(fail);
+  }
 }
 async function ticket() {
   await refresh();
-  if (mine?.ticket) {
-    const qr = await QRCode.toDataURL(mine.ticket, { width: 320 });
-    return show(
-      `<h2>After Hours · ${label(mine.seat)}</h2>${mine.checked ? "Already checked in" : "Confirmed · ₹199"}<img alt="Entry QR code" src="${qr}"><code>${mine.ticket}</code><a class=primary style="display:block;text-align:center;border-radius:30px" download="After-Hours.png" href="${qr}">Download QR</a>`,
-    );
+  const held = active() ? mine : null;
+  const prior = tickets;
+  let html = "<h2>My tickets</h2>";
+  if (held) {
+    html +=
+      "<p>After Hours · " +
+      seatNames(held.seats) +
+      "</p>Time left<br><time id=timer></time><button class=primary id=pay>Pay " +
+      total(held.seats) +
+      " · Cashfree Sandbox</button>";
+    if (!held.order_id)
+      html += "<button id=editHold>Release and edit seats</button>";
+  } else if (!prior.length) {
+    html +=
+      "<p>" +
+      (mine ? "Your hold expired. " : "") +
+      "Select seats on the map and reserve them to start checkout.</p>";
   }
-  show(
-    active()
-      ? "<h2>Seat reserved</h2><p>After Hours · Seat " +
-          label(mine.seat) +
-          "</p>Time left<br><time id=timer></time><button class=primary id=pay>Pay ₹199 · Cashfree Sandbox</button>"
-      : "<h2>" +
-          (mine ? "Reservation expired" : "My ticket") +
-          "</h2><p>" +
-          (remaining
-            ? "Reserve seat " +
-              label(selected) +
-              " for ₹199. You’ll have five minutes to pay."
-            : "All seats are currently taken.") +
-          "</p>" +
-          (remaining
-            ? "<button class=primary id=reserve>Reserve a seat</button>"
-            : ""),
-  );
-  if ($("reserve")) {
-    const seatShown = selected;
-    bind("reserve", () => reserve(seatShown));
+  if (mine?.order_id && !mine.ticket)
+    html += "<button id=sync>Check payment status</button>";
+  if (prior.length) {
+    html +=
+      "<label>Confirmed tickets<select id=pass>" +
+      prior
+        .map(
+          (t, i) =>
+            '<option value="' +
+            i +
+            '">After Hours · ' +
+            label(t.seat) +
+            (t.checked ? " · Used" : "") +
+            "</option>",
+        )
+        .join("") +
+      "</select></label><div id=qr></div>";
   }
-  if ($("pay")) {
-    bind("pay", checkout);
+  show(html);
+  if (held) {
+    bind("pay", async () => {
+      if (mine?.id !== held.id || !active()) return ticket();
+      await checkout();
+    });
     tick();
+    if ($("editHold"))
+      bind("editHold", async () => {
+        await unwrap(db.rpc("release_hold", { bid: held.id }));
+        for (const id of held.seats) chosen.add(id);
+        await refresh();
+        if (chosen.has(held.seats[0])) focusSeat(held.seats[0]);
+        dialog.close();
+      });
   }
-  if (mine?.order_id) {
-    $("body").insertAdjacentHTML(
-      "beforeend",
-      "<button id=sync>Check payment status</button>",
+  if ($("sync")) {
+    const bid = mine.id;
+    bind("sync", async () =>
+      outcome((await payment({ check: true }, bid)).state),
     );
-    bind("sync", async () => outcome((await payment({ check: true })).state));
+  }
+  if (prior.length) {
+    const pass = $("pass");
+    pass.onchange = async () => {
+      const item = prior[pass.value],
+        target = $("qr");
+      target.replaceChildren();
+      const qr = await QRCode.toDataURL(item.ticket, { width: 320 });
+      if (item !== prior[pass.value]) return;
+      target.innerHTML = `<p>${item.checked ? "Already checked in" : "Confirmed · ₹199"}</p><img alt="Ticket QR for ${label(item.seat)}" src="${qr}"><code>${item.ticket}</code><a class=primary download="After-Hours-${label(item.seat)}.png" href="${qr}">Download ${label(item.seat)} QR</a>`;
+    };
+    await pass.onchange();
   }
 }
 bind("ticket", () => (user ? ticket() : auth(ticket)));
-bind("book", () =>
-  !user
-    ? auth(ticket)
-    : active() || mine?.ticket || !remaining
-      ? ticket()
-      : reserve(),
-);
+bind("book", () => {
+  const ids = [...chosen];
+  return user ? reserve(ids) : auth(() => reserve(ids));
+});
 async function gate() {
   const rows = await unwrap(db.rpc("gate"));
   const paid = rows.filter((r) => r.payment).length;

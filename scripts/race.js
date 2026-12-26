@@ -15,7 +15,9 @@ try {
   await pool.query(
     fs.readFileSync("supabase/migrations/20261226000000_booking.sql", "utf8") +
       "\n" +
-      fs.readFileSync("supabase/migrations/20261226010000_seats.sql", "utf8"),
+      fs.readFileSync("supabase/migrations/20261226010000_seats.sql", "utf8") +
+      "\n" +
+      fs.readFileSync("supabase/migrations/20261226020000_group.sql", "utf8"),
   );
   const { rows } = await pool.query("select id from auth.users");
   const race = async ({ id }, q) => {
@@ -30,6 +32,11 @@ try {
       c.release();
     }
   };
+  const groups = await Promise.all(
+    rows.map((r) => race(r, "select reserve_many(array[3,4])")),
+  );
+  assert.equal(groups.filter(Boolean).length, 1);
+  await pool.query("update fest.bookings set expires=now()");
   const contenders = await Promise.all(
     rows.map((r) => race(r, "select reserve(45)")),
   );
