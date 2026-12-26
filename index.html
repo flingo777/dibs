@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#09090a" />
     <link rel="icon" href="./encore.svg" />
     <title>Growling Loud · Encore</title>
-    <script type="module" crossorigin src="./assets/index-CgdomaeK.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-qd5q9p2_.css">
+    <script type="module" crossorigin src="./assets/index-BxDoa-XV.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-D0veqALN.css">
   </head>
   <body>
     <header>
@@ -120,7 +120,23 @@
             <span id="count">Checking seats…</span>
           </div>
           <div id="basket" aria-live="polite"></div>
-          <div class="choices">
+          <div id="notice" role="status" hidden></div>
+          <div class="finder" id="finder">
+            <div class="stepper" role="group" aria-label="Seats together">
+              <button id="less" aria-label="Fewer seats">
+                <i data-lucide="minus"></i>
+              </button>
+              <output id="party">2 seats</output>
+              <button id="more" aria-label="More seats">
+                <i data-lucide="plus"></i>
+              </button>
+            </div>
+            <button id="best">
+              <i data-lucide="scan-line"></i
+              ><span id="findLabel">Find best seats</span>
+            </button>
+          </div>
+          <div class="choices" id="manual">
             <label
               >Row<select id="row" aria-label="Row"></select
               ><i data-lucide="chevron-down"></i></label
@@ -154,7 +170,7 @@
         </section>
       </aside>
     </main>
-    <dialog>
+    <dialog aria-labelledby="dialogTitle">
       <button id="close" aria-label="Close"><i data-lucide="x"></i></button>
       <div id="body"></div>
       <p role="alert" id="error"></p>
