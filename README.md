@@ -1,6 +1,6 @@
 # Dibs
 
-Dibs is a ticketing and check-in app for Growling Loud, the headline event of Campus Fest 2027. Attendees can browse a circular seat map, preview their view, reserve seats, pay in Cashfree Sandbox, and download one QR pass per seat. Organizers can review holds, transactions and refunds, then check attendees in at the gate.
+Dibs is a ticketing app for any concert or movie held by an organiser. Attendees can browse a circular seat map, preview their view, reserve seats, pay in Cashfree Sandbox, and download one QR pass per seat.
 
 [Open the live demo](https://flingo.is-a.dev/dibs/)
 
