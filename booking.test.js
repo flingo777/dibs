@@ -18,7 +18,12 @@ test("capacity, expiry, payment and entry invariants", async () => {
       "\n" +
       readFileSync("supabase/migrations/20261226030000_live.sql", "utf8") +
       "\n" +
-      readFileSync("supabase/migrations/20261226040000_edit.sql", "utf8"),
+      readFileSync("supabase/migrations/20261226040000_edit.sql", "utf8") +
+      "\n" +
+      readFileSync(
+        "supabase/migrations/20261226050000_revision_filter.sql",
+        "utf8",
+      ),
   );
   const one = async (sql, args = []) =>
     Object.values((await db.query(sql, args)).rows[0])[0];
@@ -27,6 +32,13 @@ test("capacity, expiry, payment and entry invariants", async () => {
       "select set_config('test.uid',(select id::text from auth.users where email=$1),false)",
       [String(n)],
     );
+  // PGlite lacks the safeupdate hook used by the hosted REST API.
+  assert.match(
+    await one(
+      "select prosrc from pg_proc where oid='fest.signal_change()'::regprocedure",
+    ),
+    /update public\.fest_revision[^;]+where\s+singleton/i,
+  );
   const reserve = () => one("select reserve()");
   await login(1);
   await assert.rejects(one("select reserve(101)"), /Invalid or duplicate/);
