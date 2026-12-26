@@ -61,6 +61,7 @@ Refresh the page. Organizer shows holds, expirations, payment and order IDs, ref
 ## Testing and deployment
 
 - Run `npm test` to execute the real migration in PGlite with a small mock auth schema. It exercises 101 accounts, repeated holds, expiry, late capture after resale, incorrect amount flag, repeated confirmation, access control and QR reuse. PGlite uses a single connection. This is a deterministic regression test, not a load test or a Razorpay integration test.
+- With Deno installed, run `npm run test:payment`. It uses mock HTTP responses to check signed Razorpay Checkout callbacks, tampered webhook bodies and refund routing for a wrong amount. It never sends a payment.
 - For concurrent testing on a disposable project, fill 99 seats and reserve in two signed-in browsers together. Only one new hold should succeed. Scan the same paid QR from two organizer sessions and check for a single admission. Test the five-minute cutoff, a cancelled checkout, invalid signatures, webhook redelivery and closing the browser after paying.
 - Run `npm run build`. Publish the contents of dist/ to the gh-pages branch and select that branch's root in GitHub Pages settings. The relative asset base works in a repository subdirectory. Rebuild when changing the public Supabase settings. Keep .env files out of Git.
 - Main files are index.html and style.css for layout, main.js for the UI, supabase/migrations for the database rules and supabase/functions/payment/index.ts for Razorpay.

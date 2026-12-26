@@ -3,9 +3,10 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "node --test",
+    "test": "node --test booking.test.js",
     "dev": "vite",
-    "build": "vite build --base=./"
+    "build": "vite build --base=./",
+    "test:payment": "deno test --allow-env scripts/payment_test.ts"
   },
   "type": "module",
   "dependencies": {
@@ -20,6 +21,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^26.6.12",
     "pg": "^8.23.1",
     "prettier": "^3.10.3"
   },
