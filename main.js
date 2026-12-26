@@ -165,28 +165,32 @@ async function refresh() {
       update,
       Math.max(100, Date.parse(s.next_expiry) - Date.parse(s.now) + 100),
     );
-  const lost = [...chosen].filter((id) => taken.includes(id) && !active());
-  for (const id of chosen) if (taken.includes(id)) chosen.delete(id);
-  if (active()) {
+  const editable = active() && !mine.order_id;
+  if (editable) taken = taken.filter((id) => !mine.seats.includes(id));
+  if (editable && draftId !== mine.id) {
+    restoreHold();
     notice();
+  } else if (!editable && (draftId || active())) {
+    draftId = null;
     chosen.clear();
-    if (!mine.seats.includes(selected)) selected = mine.seats[0];
-  } else if (taken.includes(selected) && remaining)
-    selected = seats.find((id) => !taken.includes(id));
-  if (lost.length && !active()) {
-    const size = chosen.size + lost.length;
-    if (size <= 4) setSize(size);
-    notice(
-      seatNames(lost) +
-        " just became unavailable." +
-        (size <= 4 && bestSeats(size, taken).length
-          ? " Find a new group below."
-          : " Review your selection."),
-    );
   }
+  const lost = [...chosen].filter((id) => taken.includes(id));
+  for (const id of lost) chosen.delete(id);
+  if (active() && mine.order_id) {
+    if (!mine.seats.includes(selected)) selected = mine.seats[0];
+    notice(
+      "Checkout started. Check payment status in Review hold. These seats are locked until payment or expiry.",
+    );
+  } else if (taken.includes(selected) && taken.length < 100)
+    selected = seats.find((id) => !taken.includes(id));
+  if (lost.length)
+    notice(
+      seatNames(lost) + " just became unavailable. Review your selection.",
+    );
+  if (wasHeld && mine?.ticket) notice();
   if (wasHeld && !active() && !mine?.ticket)
     notice("Your hold ended. Check My tickets if you paid.");
-  renderSeat();
+  renderSeat(true);
   if (
     dialog.open &&
     $("wallet") &&
@@ -199,17 +203,60 @@ function notice(message = "") {
   $("notice").hidden = !message;
   $("notice").textContent = message;
 }
-let size = 2;
+let size = 2,
+  draftId = null;
+function restoreHold() {
+  draftId = mine.id;
+  chosen.clear();
+  for (const id of mine.seats) chosen.add(id);
+  selected = mine.seats[0];
+  setSize(chosen.size);
+}
+const changed = () =>
+  active() &&
+  !mine.order_id &&
+  (chosen.size !== mine.seats.length ||
+    mine.seats.some((id) => !chosen.has(id)));
+
 function setSize(n) {
   size = n;
   $("party").textContent = n + (n === 1 ? " seat" : " seats");
   $("less").disabled = n <= 1;
-  $("more").disabled = n >= 4;
+  $("more").disabled = n >= 100 - taken.length;
   $("findLabel").textContent = "Find best seats";
 }
-$("less").onclick = () => setSize(size - 1);
-$("more").onclick = () => setSize(size + 1);
-setSize(size);
+function resizeParty(delta) {
+  const n = size + delta;
+  if (!chosen.size || size !== chosen.size) {
+    setSize(n);
+    if (n <= 4) $("best").click();
+    return;
+  }
+  if (delta < 0) {
+    chosen.delete([...chosen].at(-1));
+    focusSeat([...chosen].at(-1));
+  } else {
+    const ids = bestSeats(n, taken, [...chosen]);
+    const adjacent = ids.find((id) => !chosen.has(id));
+    const free = seats.filter((id) => !taken.includes(id) && !chosen.has(id));
+    const distance = (id) =>
+      Math.min(
+        ...[...chosen].map(
+          (other) =>
+            Math.abs(Math.floor((other - 1) / 10) - Math.floor((id - 1) / 10)) *
+              10 +
+            Math.abs(((other - 1) % 10) - ((id - 1) % 10)),
+        ),
+      );
+    const next =
+      ids.length && [...chosen].every((id) => ids.includes(id))
+        ? adjacent
+        : free.sort((a, b) => distance(a) - distance(b))[0];
+    if (next) focusSeat(next, true);
+  }
+}
+$("less").onclick = () => resizeParty(-1);
+$("more").onclick = () => resizeParty(1);
 $("best").onclick = () => {
   const ids = bestSeats(size, taken, [...chosen]);
   if (!ids.length)
@@ -229,9 +276,10 @@ let selected = 45,
   tickets = [];
 // The camera focus and the checkout selection are independent.
 const chosen = new Set();
+setSize(size);
 const drawSeat = mount(focusSeat);
 function focusSeat(id, toggle = false) {
-  if (active()) {
+  if (active() && mine.order_id) {
     if (mine.seats.includes(id)) {
       selected = id;
       renderSeat();
@@ -250,7 +298,7 @@ function focusSeat(id, toggle = false) {
 }
 const seatNames = (ids) => ids.map(label).join(", ");
 const total = (ids) => "₹" + (ids.length * 199).toLocaleString("en-IN");
-function renderSeat() {
+function renderSeat(keepSize = false) {
   const basket = $("basket");
   const lastSeats = new Set(
     [...basket.querySelectorAll("[data-seat]")].map((el) =>
@@ -260,10 +308,11 @@ function renderSeat() {
   const lastHeight = basket.scrollHeight;
   const scrollPosition = basket.scrollTop;
   basket.replaceChildren();
-  if (active()) basket.textContent = "Held for you · " + seatNames(mine.seats);
+  if (active() && mine.order_id)
+    basket.textContent = "Held for you · " + seatNames(mine.seats);
   else if (!chosen.size)
     basket.textContent =
-      remaining === 0
+      taken.length === 100
         ? "All seats are currently taken."
         : "Pick on the map or find seats together.";
   for (const id of chosen) {
@@ -275,11 +324,22 @@ function renderSeat() {
     chip.onclick = () => focusSeat(id, true);
     basket.append(chip);
   }
+  if (changed()) {
+    const undo = document.createElement("button");
+    undo.textContent = "Undo edits";
+    undo.onclick = () => {
+      restoreHold();
+      notice();
+      renderSeat();
+    };
+    basket.append(undo);
+  }
   if (chosen.size > 1) {
     const clear = document.createElement("button");
     clear.textContent = "Clear";
     clear.onclick = () => {
       chosen.clear();
+      setSize(2);
       notice();
       $("findLabel").textContent = "Find best seats";
       renderSeat();
@@ -314,25 +374,29 @@ function renderSeat() {
         }),
       );
     }
-    el.disabled = remaining === 0;
+    el.disabled = taken.length === 100;
   }
   $("row").value = row;
   $("num").value = selected;
   $("addSeat").textContent = chosen.has(selected) ? "Remove" : "Add";
-  $("addSeat").disabled = remaining === 0;
+  $("addSeat").disabled = taken.length === 100;
   $("addSeat").setAttribute(
     "aria-label",
     $("addSeat").textContent + " seat " + label(selected),
   );
   $("addSeat").setAttribute("aria-pressed", String(chosen.has(selected)));
-  const held = active();
+  const held = active() && !!mine.order_id;
+  if (!keepSize && chosen.size && size !== chosen.size) setSize(chosen.size);
+  if (!chosen.size && size > 4) setSize(2);
+  $("more").disabled = size >= 100 - taken.length;
   $("finder").hidden = $("manual").hidden = !!held;
-  $("best").disabled = remaining === 0;
+  $("best").disabled = taken.length === 100 || size > 4;
+  if (size > 4) $("findLabel").textContent = "Max 4 together";
   const items = held ? mine.seats : [...chosen];
   $("summary").textContent = items.length
     ? items.length +
       (items.length === 1 ? " ticket" : " tickets") +
-      (held ? " held" : "")
+      (active() && !changed() ? " held" : "")
     : "Per ticket";
   const amount = items.length ? total(items) : "₹199";
   if (
@@ -349,14 +413,16 @@ function renderSeat() {
   }
   $("price").textContent = amount;
   $("book").classList.toggle("ready", items.length > 0);
-  $("action").textContent = held
-    ? "Review hold"
-    : remaining === 0
-      ? "Sold out"
-      : items.length === 1
-        ? "Reserve " + label(items[0])
-        : "Reserve seats";
-  $("book").disabled = !held && (!items.length || remaining === 0);
+  $("action").textContent = changed()
+    ? "Update hold"
+    : active()
+      ? "Review hold"
+      : taken.length === 100
+        ? "Sold out"
+        : items.length === 1
+          ? "Reserve " + label(items[0])
+          : "Reserve seats";
+  $("book").disabled = !held && (!items.length || taken.length === 100);
   $("hint").textContent = held
     ? "Complete your current hold first"
     : "5-minute hold at checkout";
@@ -483,6 +549,7 @@ async function checkout() {
   if (order.state) return check(bid, order.state);
   // Prevent release after the server has already attached an order.
   $("editHold")?.remove();
+  $("releaseHold")?.remove();
   if (!window.Cashfree)
     await new Promise((resolve, reject) => {
       const script = document.createElement("script");
@@ -522,16 +589,19 @@ async function checkout() {
   }
 }
 async function reserve(ids) {
-  if (!ids.length || active()) return ticket();
+  if (!ids.length || (active() && !changed())) return ticket();
   if (ids.some((id) => taken.includes(id))) {
     dialog.close();
     notice("Availability changed. Review your seats before reserving.");
     return;
   }
   try {
-    await unwrap(db.rpc("reserve_many", { requested: ids }));
+    await unwrap(
+      active()
+        ? db.rpc("change_hold", { bid: mine.id, requested: ids })
+        : db.rpc("reserve_many", { requested: ids }),
+    );
     notice();
-    for (const id of ids) chosen.delete(id);
   } catch (e) {
     await refresh();
     show("<h2>Review your seats</h2>");
@@ -549,7 +619,8 @@ function tick() {
   if (held)
     $("hint").textContent =
       (urgent ? "Last minute · " : "Seats held for ") + time;
-  else if ($("action").textContent === "Review hold") {
+  else if (draftId || $("action").textContent === "Review hold") {
+    draftId = null;
     notice("Your hold expired. Check My tickets if you paid.");
     renderSeat();
     update();
@@ -594,7 +665,8 @@ function renderWallet(message = "") {
         total(held.seats) +
         " · Cashfree Sandbox</button>";
     if (!held.order_id && message !== "Checking payment…")
-      html += '<button id="editHold">Release and edit seats</button>';
+      html +=
+        '<button id="editHold">Edit seats</button><button id="releaseHold">Release hold</button>';
   } else if (!prior.length) {
     html +=
       "<p>" +
@@ -618,12 +690,19 @@ function renderWallet(message = "") {
       );
     tick();
     if ($("editHold"))
-      bind("editHold", async () => {
+      bind("editHold", () => {
+        dialog.close();
+        notice(
+          "Add or remove seats, then update your hold. Your original seats stay held until you save.",
+        );
+      });
+    if ($("releaseHold"))
+      bind("releaseHold", async () => {
         await unwrap(db.rpc("release_hold", { bid: held.id }));
-        for (const id of held.seats) chosen.add(id);
+        chosen.clear();
         await refresh();
         notice();
-        if (chosen.has(held.seats[0])) focusSeat(held.seats[0]);
+
         dialog.close();
       });
   }

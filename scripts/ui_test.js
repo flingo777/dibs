@@ -152,11 +152,15 @@ try {
         expires_in: 3600,
         user: { id: "1", email: "test@example.org" },
       };
-    if (rpc === "reserve_many") {
+    if (rpc === "reserve_many" || rpc === "change_hold") {
+      if (rpc === "change_hold") {
+        expect(r.request().postDataJSON().bid).toBe(mine.id);
+        taken.splice(-mine.seats.length);
+      }
       const chosen = r.request().postDataJSON().requested;
       taken.push(...chosen);
       mine = {
-        id: "abc",
+        id: rpc === "change_hold" ? "edited" : "abc",
         created: new Date(),
         expires: new Date(Date.now() + 282000),
         seats: chosen,
@@ -197,8 +201,19 @@ try {
   await expect(el("#pay")).toBeVisible();
   await page.click("#editHold");
   await expect(el("[data-seat]")).toHaveCount(2);
+  await page.click("#more");
+  await expect(el("[data-seat]")).toHaveCount(3);
+  await expect(el("#action")).toHaveText("Update hold");
+  signal();
+  await page.waitForTimeout(300);
+  await expect(el("[data-seat]")).toHaveCount(3);
+  await page.click("[data-seat]");
+  await expect(el("[data-seat]")).toHaveCount(2);
+  await page.click("#addSeat");
+  await expect(el("[data-seat]")).toHaveCount(3);
   await page.click("#book");
   await expect(el("#pay")).toBeVisible();
+  expect(mine.seats.length).toBe(3);
   mine.expires = new Date(Date.now() + 54000);
   signal();
   await expect(el("#warning")).toBeVisible();

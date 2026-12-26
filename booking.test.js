@@ -16,7 +16,9 @@ test("capacity, expiry, payment and entry invariants", async () => {
       "\n" +
       readFileSync("supabase/migrations/20261226020000_group.sql", "utf8") +
       "\n" +
-      readFileSync("supabase/migrations/20261226030000_live.sql", "utf8"),
+      readFileSync("supabase/migrations/20261226030000_live.sql", "utf8") +
+      "\n" +
+      readFileSync("supabase/migrations/20261226040000_edit.sql", "utf8"),
   );
   const one = async (sql, args = []) =>
     Object.values((await db.query(sql, args)).rows[0])[0];
@@ -80,7 +82,16 @@ test("capacity, expiry, payment and entry invariants", async () => {
   await assert.rejects(group([3, 100]), /just reserved/);
   assert.equal((await one("select fest_status()")).remaining, 99);
   const temp = await group([3, 4]);
-  await one("select release_hold($1)", [temp]);
+  const change = (id, ids) =>
+    one("select change_hold($1,$2::integer[])", [id, ids]);
+  const deadline = (await one("select fest_status()")).mine.expires;
+  await assert.rejects(change(temp, [3, 100]), /just reserved/);
+  assert.deepEqual((await one("select fest_status()")).mine.seats, [3, 4]);
+  const replacementGroup = await change(temp, [3, 4, 5]);
+  const updated = (await one("select fest_status()")).mine;
+  assert.equal(updated.expires, deadline);
+  assert.deepEqual(updated.seats, [3, 4, 5]);
+  await one("select release_hold($1)", [replacementGroup]);
   const groupId = await group([5, 6]);
   assert.equal(await group([6, 5]), groupId);
   await login(1);
@@ -88,6 +99,7 @@ test("capacity, expiry, payment and entry invariants", async () => {
   await login(101);
   const record = await one("select payment_record($1,'pair')", [groupId]);
   assert.deepEqual(record.seats, [5, 6]);
+  await assert.rejects(change(groupId, [6, 7]), /checkout started/);
   await assert.rejects(
     one("select release_hold($1)", [groupId]),
     /checkout started/,
