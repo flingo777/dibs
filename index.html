@@ -3,90 +3,152 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#10121c" />
     <title>After Hours · Encore</title>
   </head>
   <body>
     <header>
-      <div class="wrap">
-        <a class="logo" href="#"
-          ><svg
-            width="35"
-            height="34"
-            viewBox="0 0 35 34"
-            fill="none"
-            stroke="#ff6b5e"
-            stroke-linecap="round"
-            stroke-width="4"
-          >
-            <path d="M3 14v6m7-12v18M17 3v28m7-21v14m7-10v6" /></svg
-          >Encore</a
+      <a href="./" class="logo"
+        ><svg
+          width="33"
+          height="34"
+          viewBox="0 0 33 34"
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-width="3.5"
         >
-        <nav>
-          <button class="active" id="event">Event</button
-          ><button id="ticket"><i data-lucide="ticket"></i>My ticket</button
-          ><button id="desk" hidden>Organizer</button>
-        </nav>
-        <button id="account" class="outline">
-          Sign in <i data-lucide="arrow-up-right"></i>
+          <path d="M3 14v6" />
+          <path d="M9.7 8v18" />
+          <path d="M16.4 3v28" />
+          <path d="M23.1 10v14" />
+          <path d="M29.8 14v6" /></svg
+        >Encore</a
+      >
+      <span class="festival">Campus Fest 2027</span>
+      <nav>
+        <button id="desk" hidden>Organizer</button
+        ><button id="ticket"><i data-lucide="ticket"></i>My ticket</button
+        ><button id="account" class="outline">
+          <i data-lucide="user-round"></i><span id="accountText">Sign in</span>
         </button>
-      </div>
+      </nav>
     </header>
-    <main class="wrap">
-      <section class="hero">
-        <img
-          src="./poster.webp"
-          alt="Screen print of a singer on stage in front of a coral sun"
-        />
-        <article>
-          <small><b></b>Campus Fest 2027 &nbsp; / &nbsp; Headline show</small>
-          <h1>After Hours</h1>
-          <p>
-            An evening of live indie rock with The Wildcards, closing out our
-            annual college fest.
-          </p>
-          <div class="detail">
-            <i data-lucide="calendar-days"></i>Saturday, 20 February 2027
+    <main>
+      <section id="venue" aria-label="Choose a seat">
+        <canvas
+          id="scene"
+          aria-label="3D venue. Drag to rotate. Use arrow keys to select seats, Enter to preview, Escape to return."
+          tabindex="0"
+        ></canvas>
+        <div class="controls">
+          <div class="toggle">
+            <button id="orbit" aria-pressed="true">
+              <i data-lucide="box"></i>3D view</button
+            ><button id="plan" aria-pressed="false">
+              <i data-lucide="grid-2x2"></i>Seat map
+            </button>
           </div>
-          <div class="detail">
-            <i data-lucide="clock-3"></i>7:00 PM – 9:30 PM IST
+          <button id="backView" class="surface" hidden>
+            <i data-lucide="arrow-left"></i>All seats
+          </button>
+          <div class="tools">
+            <button
+              id="motion"
+              title="Pause animation"
+              aria-label="Pause animation"
+            >
+              <i data-lucide="pause"></i></button
+            ><button id="expand" title="Expand venue" aria-label="Expand venue">
+              <i data-lucide="maximize"></i>
+            </button>
           </div>
-          <div class="detail">
+        </div>
+        <div id="help">
+          <i data-lucide="move-3d"></i><span>Drag to rotate</span>
+        </div>
+        <div id="tooltip" hidden></div>
+        <div class="lower">
+          <div class="legend">
+            <span>Available</span><span>Selected</span><span>Taken</span>
+          </div>
+          <div id="povInfo" class="surface" hidden>
+            <button id="prev" aria-label="Previous available seat">
+              <i data-lucide="chevron-left"></i></button
+            ><span id="viewLabel"></span
+            ><button id="next" aria-label="Next available seat">
+              <i data-lucide="chevron-right"></i>
+            </button>
+          </div>
+          <div class="tools zoom">
+            <button id="out" aria-label="Zoom out">
+              <i data-lucide="minus"></i></button
+            ><button id="in" aria-label="Zoom in">
+              <i data-lucide="plus"></i></button
+            ><button id="reset" title="Reset view" aria-label="Reset view">
+              <i data-lucide="rotate-ccw"></i>
+            </button>
+          </div>
+        </div>
+      </section>
+      <aside>
+        <section class="event">
+          <div class="title">
+            <h1>After Hours</h1>
+            <button
+              id="info"
+              title="Event information"
+              aria-label="Event information"
+            >
+              <i data-lucide="info"></i>
+            </button>
+          </div>
+          <p>The Wildcards <span>·</span> Live in concert</p>
+          <div class="meta">
+            <i data-lucide="calendar-days"></i>Sat, 20 Feb 2027
+            <span>·</span> 7:00 PM
+          </div>
+          <div class="meta">
             <i data-lucide="map-pin"></i>Open Air Theatre, Main Campus
           </div>
-          <div class="box">
-            <div class="row">
-              <strong>General admission</strong><span class="price">₹199</span>
-            </div>
-            <div class="row availability">
-              <span id="count">Checking seats…</span><span id="live"></span>
-            </div>
-            <div id="meter"></div>
-            <button id="book" class="primary">
-              Reserve a seat <i data-lucide="arrow-right"></i>
-            </button>
-            <div class="note">
-              <i data-lucide="timer"></i
-              ><span id="hint"
-                >Your seat is held for 5 minutes during payment</span
-              >
-            </div>
+        </section>
+        <section class="selection">
+          <div class="seatTitle">
+            <h2>Your seat</h2>
+            <span id="count">Checking seats…</span>
           </div>
-        </article>
-      </section>
-      <section id="info">
-        <h2>Event information</h2>
-        <details>
-          <summary>Entry guidelines</summary>
-          Doors open at 6:30 PM. Bring your college ID and the QR code under My
-          ticket. Each ticket admits one person. Seating is unassigned.
-        </details>
-        <details>
-          <summary>Booking and payment</summary>
-          One seat per account. Pay ₹199 via Cashfree Sandbox within five
-          minutes. If payment is interrupted, return to My ticket to check the
-          status before retrying.
-        </details>
-      </section>
+          <div class="choices">
+            <label
+              >Row<select id="row" aria-label="Row"></select
+              ><i data-lucide="chevron-down"></i></label
+            ><label
+              >Seat<select id="num" aria-label="Seat"></select
+              ><i data-lucide="chevron-down"></i
+            ></label>
+          </div>
+          <button id="preview" aria-label="Explore view from seat">
+            <canvas id="mini"></canvas
+            ><span
+              ><i data-lucide="eye"></i><span id="peek">View from E5</span
+              ><i data-lucide="expand"></i
+            ></span>
+          </button>
+        </section>
+        <section class="pay">
+          <div class="total">
+            <span aria-live="polite" id="summary">1 ticket</span
+            ><strong>₹199</strong>
+          </div>
+          <button id="book" class="primary">
+            <span id="action">Reserve seat</span
+            ><i data-lucide="arrow-right"></i>
+          </button>
+          <div class="note">
+            <i data-lucide="timer"></i
+            ><span id="hint">Seat held for 5 minutes at checkout</span>
+          </div>
+        </section>
+      </aside>
     </main>
     <dialog>
       <button id="close" aria-label="Close"><i data-lucide="x"></i></button>

@@ -13,7 +13,9 @@ try {
     "create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql as $$select current_setting('test.uid')::uuid$$; insert into auth.users select gen_random_uuid(),n::text from generate_series(1,150)n;",
   );
   await pool.query(
-    fs.readFileSync("supabase/migrations/20261226000000_booking.sql", "utf8"),
+    fs.readFileSync("supabase/migrations/20261226000000_booking.sql", "utf8") +
+      "\n" +
+      fs.readFileSync("supabase/migrations/20261226010000_seats.sql", "utf8"),
   );
   const { rows } = await pool.query("select id from auth.users");
   const race = async ({ id }, q) => {
@@ -22,20 +24,33 @@ try {
       await c.query("select set_config('test.uid',$1,false)", [id]);
       return (await c.query(q)).rows[0];
     } catch (e) {
-      if (!e.message.includes("All seats")) throw e;
+      if (!/All seats|just reserved/.test(e.message)) throw e;
       return null;
     } finally {
       c.release();
     }
   };
+  const contenders = await Promise.all(
+    rows.map((r) => race(r, "select reserve(45)")),
+  );
+  assert.equal(contenders.filter(Boolean).length, 1);
+  await pool.query("update fest.bookings set expires=now()");
   assert.equal(
     (await Promise.all(rows.map((r) => race(r, "select reserve()")))).filter(
       Boolean,
     ).length,
     100,
   );
+  assert.equal(
+    (
+      await pool.query(
+        "select count(distinct seat)::int as seats from fest.bookings where expires>now()",
+      )
+    ).rows[0].seats,
+    100,
+  );
   await pool.query(
-    "insert into fest.staff select id from auth.users; update fest.bookings set order_id=id::text;select settle(order_id,'p',true) from fest.bookings limit 1",
+    "insert into fest.staff select id from auth.users; update fest.bookings set order_id=id::text;select settle(order_id,'p',true) from fest.bookings where expires>now() limit 1",
   );
   assert.equal(
     (
@@ -50,7 +65,9 @@ try {
     ).filter((x) => x.state === "Admit").length,
     1,
   );
-  console.log("150 attempts, 100 reservations. 150 scans, 1 admission.");
+  console.log(
+    "150 contenders, 1 winner for E5. 150 attempts, 100 reservations. 150 scans, 1 admission.",
+  );
 } finally {
   await pool.end();
 }

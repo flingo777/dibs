@@ -9,7 +9,9 @@ test("capacity, expiry, payment and entry invariants", async () => {
  create function auth.uid() returns uuid language sql as $$select current_setting('test.uid')::uuid$$;
  insert into auth.users select gen_random_uuid(),n::text from generate_series(1,101)n;`);
   await db.exec(
-    readFileSync("supabase/migrations/20261226000000_booking.sql", "utf8"),
+    readFileSync("supabase/migrations/20261226000000_booking.sql", "utf8") +
+      "\n" +
+      readFileSync("supabase/migrations/20261226010000_seats.sql", "utf8"),
   );
   const one = async (sql, args = []) =>
     Object.values((await db.query(sql, args)).rows[0])[0];
@@ -19,6 +21,14 @@ test("capacity, expiry, payment and entry invariants", async () => {
       [String(n)],
     );
   const reserve = () => one("select reserve()");
+  await login(1);
+  await assert.rejects(one("select reserve(101)"), /Invalid seat/);
+  const held = await one("select reserve(45)");
+  assert.equal(held, await one("select reserve(45)"));
+  await assert.rejects(one("select reserve(44)"), /already have/);
+  await login(2);
+  assert.deepEqual((await one("select fest_status()")).taken, [45]);
+  await assert.rejects(one("select reserve(45)"), /just reserved/);
   for (let i = 1; i <= 100; i++) {
     await login(i);
     await reserve();
@@ -39,6 +49,8 @@ test("capacity, expiry, payment and entry invariants", async () => {
     assert.equal(await one("select settle('order2','paid',true)"), "confirmed");
   const status = await one("select fest_status()");
   assert.equal(status.remaining, 0);
+  assert.equal(new Set(status.taken).size, 100);
+  assert.equal(status.mine.seat, 100);
   await assert.rejects(one("select gate()"), /Organizer/);
   await db.exec("insert into fest.staff values(auth.uid())");
   assert.equal((await one("select gate()")).length, 101);

@@ -1,16 +1,31 @@
 import "@fontsource-variable/inter";
 import "@fontsource/jetbrains-mono/400.css";
 import "./style.css";
+import { mount, label } from "./venue.js";
 import {
   createIcons,
   Ticket,
-  ArrowUpRight,
   ArrowRight,
   CalendarDays,
-  Clock3,
   MapPin,
   Timer,
   X,
+  UserRound,
+  Box,
+  Grid2x2,
+  ArrowLeft,
+  Pause,
+  Maximize,
+  Move3d,
+  ChevronLeft,
+  ChevronRight,
+  Minus,
+  Plus,
+  RotateCcw,
+  Info,
+  ChevronDown,
+  Eye,
+  Expand,
 } from "lucide";
 import { createClient } from "@supabase/supabase-js";
 import QRCode from "qrcode";
@@ -18,13 +33,27 @@ import jsQR from "jsqr";
 createIcons({
   icons: {
     Ticket,
-    ArrowUpRight,
     ArrowRight,
     CalendarDays,
-    Clock3,
     MapPin,
     Timer,
     X,
+    UserRound,
+    Box,
+    Grid2x2,
+    ArrowLeft,
+    Pause,
+    Maximize,
+    Move3d,
+    ChevronLeft,
+    ChevronRight,
+    Minus,
+    Plus,
+    RotateCcw,
+    Info,
+    ChevronDown,
+    Eye,
+    Expand,
   },
 });
 const $ = (id) => document.getElementById(id),
@@ -82,17 +111,85 @@ async function refresh() {
   offset = Date.parse(s.now) - Date.now();
   remaining = s.remaining;
   $("desk").hidden = !s.staff;
-  $("count").textContent = remaining + " / 100 seats available";
-  $("meter").style.setProperty("--fill", remaining + "%");
-  $("live").textContent = "Live";
-  $("book").firstChild.textContent = mine?.ticket
-    ? "View ticket "
-    : active()
-      ? "Continue booking "
-      : remaining
-        ? "Reserve a seat "
-        : "Check availability ";
+  taken = s.taken || [];
+  $("count").textContent = remaining + " available";
+  $("count").classList.add("online");
+  if (active() || mine?.ticket) selected = mine.seat || selected;
+  else if (taken.includes(selected) && remaining)
+    selected = seats.find((id) => !taken.includes(id));
+  renderSeat();
 }
+const seats = Array.from({ length: 100 }, (_, i) => i + 1);
+let selected = 45,
+  taken = [];
+const drawSeat = mount((id) => {
+  selected = id;
+  renderSeat();
+});
+function renderSeat() {
+  const fixed = !!(mine?.ticket || active());
+  const row = Math.floor((selected - 1) / 10);
+  $("row").innerHTML = seats
+    .slice(0, 10)
+    .map(
+      (_, i) =>
+        '<option value="' +
+        i +
+        '" ' +
+        (seats.slice(i * 10, i * 10 + 10).every((n) => taken.includes(n)) &&
+        !fixed
+          ? "disabled"
+          : "") +
+        ">" +
+        String.fromCharCode(65 + i) +
+        "</option>",
+    )
+    .join("");
+  $("row").value = row;
+  $("num").innerHTML = seats
+    .slice(row * 10, row * 10 + 10)
+    .map(
+      (id) =>
+        '<option value="' +
+        id +
+        '" ' +
+        (taken.includes(id) && !fixed ? "disabled" : "") +
+        ">" +
+        (((id - 1) % 10) + 1) +
+        "</option>",
+    )
+    .join("");
+  $("num").value = selected;
+  $("row").disabled = $("num").disabled = fixed || remaining === 0;
+  $("summary").textContent = "1 ticket · " + label(selected);
+  $("action").textContent = mine?.ticket
+    ? "View ticket"
+    : active()
+      ? "Continue booking"
+      : remaining === 0
+        ? "Sold out"
+        : "Reserve " + label(selected);
+  $("book").disabled = !fixed && remaining === 0;
+  $("hint").textContent = mine?.ticket
+    ? "Booking confirmed"
+    : active()
+      ? "Your seat is reserved"
+      : "Seat held for 5 minutes at checkout";
+  drawSeat(selected, taken, fixed);
+}
+$("row").onchange = () => {
+  const first = Number($("row").value) * 10;
+  const desired = first + ((selected - 1) % 10) + 1;
+  selected = taken.includes(desired)
+    ? seats.slice(first, first + 10).find((id) => !taken.includes(id))
+    : desired;
+  renderSeat();
+};
+$("num").onchange = () => {
+  selected = Number($("num").value);
+  renderSeat();
+};
+renderSeat();
 function auth(next, register = false) {
   if (!db) throw Error("Booking service is not configured yet.");
   show(
@@ -131,7 +228,7 @@ function auth(next, register = false) {
   };
 }
 function account() {
-  $("account").firstChild.textContent = user ? "Account " : "Sign in ";
+  $("accountText").textContent = user ? "Account" : "Sign in";
 }
 bind("account", () => {
   if (!user) return auth();
@@ -144,7 +241,11 @@ bind("account", () => {
     location.reload();
   });
 });
-bind("event", () => window.scrollTo(0, 0));
+bind("info", () =>
+  show(
+    "<h2>After Hours</h2><p>The Wildcards · Campus Fest 2027<br>20 February · 7:00–9:30 PM IST<br>Open Air Theatre, Main Campus</p><p>Doors open at 6:30 PM. Bring your college ID and the QR code under My ticket.</p><p>Select one seat and open the preview to look around. The 3D theatre is a simulation. Actual sightlines may vary.</p><p>Complete Cashfree Sandbox checkout within five minutes. One ticket per account.</p>",
+  ),
+);
 async function payment(body) {
   const { data, error } = await db.functions.invoke("payment", {
     body: { bid: mine.id, ...body },
@@ -202,8 +303,18 @@ async function checkout() {
   if (state === "unpaid" && result?.error) return ticket();
   await outcome(state);
 }
-async function reserve() {
-  await unwrap(db.rpc("reserve"));
+async function reserve(requested = selected) {
+  if (!db) throw Error("Booking service is not configured yet.");
+  try {
+    await unwrap(db.rpc("reserve", { requested }));
+  } catch (e) {
+    await refresh();
+    if ($("reserve"))
+      show(
+        "<h2>Seat unavailable</h2><p>Close this window and select another seat.</p>",
+      );
+    throw e;
+  }
   await ticket();
 }
 function tick() {
@@ -218,24 +329,31 @@ async function ticket() {
   if (mine?.ticket) {
     const qr = await QRCode.toDataURL(mine.ticket, { width: 320 });
     return show(
-      `<h2>After Hours</h2>${mine.checked ? "Already checked in" : "Confirmed · ₹199"}<img alt="Entry QR code" src="${qr}"><code>${mine.ticket}</code><a class=primary style="display:block;text-align:center;border-radius:30px" download="After-Hours.png" href="${qr}">Download QR</a>`,
+      `<h2>After Hours · ${label(mine.seat)}</h2>${mine.checked ? "Already checked in" : "Confirmed · ₹199"}<img alt="Entry QR code" src="${qr}"><code>${mine.ticket}</code><a class=primary style="display:block;text-align:center;border-radius:30px" download="After-Hours.png" href="${qr}">Download QR</a>`,
     );
   }
   show(
     active()
-      ? "<h2>Seat reserved</h2><p>After Hours · General admission</p>Time left<br><time id=timer></time><button class=primary id=pay>Pay ₹199 · Cashfree Sandbox</button>"
+      ? "<h2>Seat reserved</h2><p>After Hours · Seat " +
+          label(mine.seat) +
+          "</p>Time left<br><time id=timer></time><button class=primary id=pay>Pay ₹199 · Cashfree Sandbox</button>"
       : "<h2>" +
           (mine ? "Reservation expired" : "My ticket") +
           "</h2><p>" +
           (remaining
-            ? "Reserve one seat for ₹199. You’ll have five minutes to pay."
+            ? "Reserve seat " +
+              label(selected) +
+              " for ₹199. You’ll have five minutes to pay."
             : "All seats are currently taken.") +
           "</p>" +
           (remaining
             ? "<button class=primary id=reserve>Reserve a seat</button>"
             : ""),
   );
-  if ($("reserve")) bind("reserve", reserve);
+  if ($("reserve")) {
+    const seatShown = selected;
+    bind("reserve", () => reserve(seatShown));
+  }
   if ($("pay")) {
     bind("pay", checkout);
     tick();
@@ -266,6 +384,7 @@ async function gate() {
     const p = document.createElement("p");
     p.textContent = [
       r.email,
+      r.seat ? label(r.seat) : null,
       r.state,
       new Date(r.created).toLocaleString(),
       r.order,
@@ -337,8 +456,7 @@ async function update() {
     await refresh();
   } catch {
     $("count").textContent = "Seat count unavailable";
-    $("live").textContent = "";
-    $("meter").style.removeProperty("--fill");
+    $("count").classList.remove("online");
   }
 }
 update();

@@ -1,0 +1,657 @@
+import { canvas, gradient, makeStage, poly } from "./art.js";
+const $ = (s) => document.getElementById(s);
+const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+const { cos, sin } = Math;
+export const label = (id) =>
+  String.fromCharCode(65 + Math.floor((id - 1) / 10)) + (((id - 1) % 10) + 1);
+const seats = Array.from({ length: 100 }, (_, i) => {
+  const r = Math.floor(i / 10),
+    n = i % 10;
+  const x = (n - 4.5) * 1.08 + (n < 3 ? -0.84 : n > 6 ? 0.84 : 0);
+  return { r, n, id: i + 1, x, y: r * 0.19, z: 5.6 + r * 1.14 - 0.021 * x * x };
+});
+// Perspective projection in metres. The inspector and full screen share the seat camera.
+function projection(w, h, angle, lift, zoom, seat) {
+  let x,
+    y,
+    z,
+    yaw,
+    pitch,
+    fx,
+    fy,
+    cx = w / 2,
+    cy;
+  if (seat) {
+    x = seat.x;
+    y = seat.y + 1.35;
+    z = seat.z - 0.19;
+    yaw = Math.atan2(x, z) + angle;
+    pitch = Math.atan2(y - 2.65, Math.hypot(x, z)) + lift;
+    fx = fy = Math.min(w * 0.69, h * 1.18) * zoom;
+    cy = h * 0.55;
+  } else {
+    x = 24 * sin(angle);
+    z = 10 + 24 * cos(angle);
+    y = 21 + lift * 17;
+    yaw = angle;
+    pitch = Math.atan2(y - 2, 24);
+    fx = Math.min(1.51 * w, h * 2.22) * zoom;
+    fy = h * (w < 530 ? 1.8 : 2.05) * zoom;
+    cy = h * (w < 530 ? 0.584 : 0.564);
+  }
+  const u = sin(yaw),
+    v = cos(yaw),
+    s = sin(pitch),
+    c = cos(pitch);
+  return (X, Y, Z) => {
+    const d = (z - Z) * v + (x - X) * u,
+      down = y - Y,
+      depth = Math.max(0.04, d * c + down * s);
+    return [
+      cx + (((X - x) * v + (z - Z) * u) * fx) / depth,
+      cy + ((down * c - d * s) * fy) / depth,
+      depth,
+    ];
+  };
+}
+// Small reusable upholstered chair textures, including a rear view for the seat camera.
+function makeChair(high, mid, shade, rim, rear = false) {
+  const c = canvas(160, 158);
+  function round(x, y, w, h, r, fill, stroke, width = 2) {
+    c.beginPath();
+    c.roundRect(x, y, w, h, r);
+    c.fillStyle = fill;
+    c.fill();
+    if (stroke) {
+      c.lineWidth = width;
+      c.strokeStyle = stroke;
+      c.stroke();
+    }
+  }
+  const leather = (y, h) => gradient(c, 0, y, 0, y + h, high, mid, shade);
+  round(20, 86, 120, 64, 24, "#030303");
+  for (const x of [29, 111]) round(x, 113, 20, 40, 6, "#111113");
+  if (rear) {
+    round(22, 7, 116, 111, [31, 31, 16, 16], leather(7, 92), rim, 3);
+    round(28, 35, 104, 95, [21, 21, 12, 12], leather(25, 100), shade);
+    round(42, 56, 76, 8, 3, shade);
+  } else {
+    // The cushion extends towards the stage, with the backrest nearest the viewer.
+    round(23, 12, 114, 103, 22, shade, "#080809", 3);
+    round(27, 10, 106, 92, 21, leather(9, 68), rim, 3);
+    round(35, 18, 90, 60, 16, leather(16, 84), mid, 2);
+  }
+  for (const x of [3, 134]) {
+    round(x, 34, 23, 95, 10, shade, "#070708", 4);
+    round(x, 33, 23, 68, 10, leather(33, 98), rim, 2);
+    round(x + 4, 37, 15, 18, 7, high);
+  }
+  if (!rear) {
+    round(20, 62, 120, 82, [24, 24, 14, 14], shade, "#09090a", 4);
+    round(21, 62, 118, 73, [21, 21, 13, 13], leather(61, 84), rim, 3);
+    round(29, 74, 102, 55, [16, 16, 10, 10], leather(70, 90), mid, 2);
+  }
+  return c.canvas;
+}
+const chairs = [
+  makeChair("#88888c", "#535357", "#2a2a2e", "#a4a4a8"),
+  makeChair("#ffffff", "#f1f1f5", "#a7a7ab", "#ffffff"),
+  makeChair("#242428", "#19191d", "#121215", "#333337"),
+  makeChair("#cdcdd1", "#959599", "#69696d", "#f0f0f4"),
+  makeChair("#5a5a5e", "#303034", "#161619", "#747478", true),
+];
+const $scene = $("scene"),
+  mini = $("mini");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+export function mount(change) {
+  let selected = 45,
+    taken = new Set(),
+    locked = false,
+    hover = 0,
+    mode = "orbit",
+    previous = "orbit";
+  const stage = makeStage();
+  let angle = 0,
+    lift = 0,
+    zoom = 1,
+    target = 0,
+    tilt = 0,
+    scale = 1,
+    drag = null,
+    hits = [],
+    paused = reduced.matches,
+    dirty = true;
+  let last = 0,
+    t = 0,
+    previewSeat = { ...seats[selected - 1] };
+  function size(el) {
+    const w = el.clientWidth,
+      h = el.clientHeight;
+    const ratio = Math.min(2, devicePixelRatio);
+    if (
+      el.width !== Math.round(w * ratio) ||
+      el.height !== Math.round(h * ratio)
+    ) {
+      el.width = Math.round(w * ratio);
+      el.height = Math.round(h * ratio);
+    }
+    const c = el.getContext("2d");
+    c.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return [c, w, h];
+  }
+  function paint(el, screen, eye, small = false) {
+    const [c, w, h] = size(el);
+    if (!w || !h) return;
+    const pov = !!eye;
+    const a = small ? 0 : angle,
+      b = small ? 0 : lift;
+    const p = projection(w, h, a, b, small ? 1 : zoom, eye);
+    const center = p(0, 0, 0);
+
+    c.fillStyle = gradient(c, 0, 0, 0, h, "#070708", "#0c0c0e", "#050506");
+    c.fillRect(0, 0, w, h);
+    // Matte acoustic walls surround the stage.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 15; i++) {
+        const x = side * 9.2,
+          z = -1 + i * 1.32;
+        const points = [
+          p(x, 6.9, z),
+          p(x, 6.9, z + 1.24),
+          p(x, 0, z + 1.24),
+          p(x, 0, z),
+        ];
+        if (points.some((pt) => pt[2] < 0.2)) continue;
+        poly(
+          c,
+          gradient(c, 0, 0, 0, h * 0.58, "#080809", "#161619", "#0a0a0b"),
+          points,
+        );
+        poly(c, null, [points[0], points[3]], "#212125", 1);
+      }
+    }
+    const floor = (x, z) => [
+      x,
+      Math.max(0, (z + 0.021 * x * x - 5.6) * 0.167),
+      z,
+    ];
+    const pt = (x, z) => p(...floor(x, z));
+    const ground = [
+      p(-40, 0, -0.6),
+      p(40, 0, -0.6),
+      p(40, 0, 22),
+      p(-40, 0, 22),
+    ];
+    poly(
+      c,
+      gradient(c, 0, h * 0.25, 0, h, "#18181b", "#111113", "#0a0a0b"),
+      ground,
+    );
+
+    // Side aisles and reflected edge lights
+    for (const sign of [-1, 1]) {
+      for (let i = 0; i < 14; i++) {
+        const z = i * 1.14 + 2;
+        const path = [];
+        for (let j = -6; j <= 6; j += 0.5) path.push(pt(j, z - 0.021 * j * j));
+        if (sign === 1) poly(c, null, path, "#b2b2b60e", 1);
+        for (const x of [2.94]) {
+          if (z < 4) continue;
+          const at = (j, k) => pt(j * sign, z + k - 0.021 * j * j);
+          poly(c, "#0e0e10", [
+            at(x - 0.33, 0),
+            at(x + 0.33, 0),
+            at(x + 0.33, 0.98),
+            at(x - 0.33, 0.98),
+          ]);
+          for (const k of [0.04, 0.58])
+            poly(
+              c,
+              null,
+              [at(x - 0.26, k), at(x + 0.26, k)],
+              "#404044",
+              Math.max(1, w / 740),
+            );
+        }
+      }
+      for (const edge of [7.48]) {
+        const edgePath = [];
+        for (let j = 0; j <= 18; j++) edgePath.push(pt(edge * sign, j));
+        poly(c, null, edgePath, "#353539", 1);
+      }
+    }
+    // Warp the LED/truss artwork across the stage plane in vertical strips.
+    const top = 5.08;
+    const l = p(-8.4, top, 0),
+      r = p(8.4, top, 0);
+    if (r[0] > l[0]) {
+      const straight = Math.abs(l[2] - r[2]) < 0.015;
+      if (straight) {
+        const [x, y] = p(-8.4, 0.2, 0);
+        c.drawImage(screen, x, l[1], w - 2 * x, y - l[1]);
+      }
+      const slices = straight ? 0 : Math.min(590, Math.ceil(w * 0.53));
+      for (let i = 0; i < slices; i++) {
+        const X = (i * 16.8) / slices - 8.4,
+          L = p(X, top, 0),
+          R = p(X + 16.8 / slices, top, 0),
+          B = p(X, 0.2, 0);
+        if (
+          (R[0] < 0 && B[0] < 0) ||
+          (L[0] > w && B[0] > w) ||
+          L[2] < 0.1 ||
+          R[0] <= L[0]
+        )
+          continue;
+        const BR = p(X + 16.8 / slices, 0.2, 0);
+        const dx = (R[0] - L[0] + BR[0] - B[0]) * 0.5;
+        c.save();
+        c.transform(
+          dx + 0.55,
+          R[1] - L[1],
+          B[0] - L[0],
+          B[1] - L[1],
+          L[0],
+          L[1],
+        );
+        c.drawImage(
+          screen,
+          (i * 1600) / slices,
+          0,
+          1600 / slices,
+          600,
+          0,
+          0,
+          1,
+          1,
+        );
+        c.restore();
+      }
+    }
+    // Raised apron and inlaid stage lights
+    const z = 1.1;
+    poly(
+      c,
+      gradient(c, 0, center[1] - 30, 0, center[1] + 45, "#27272b", "#111113"),
+      [
+        p(-8.48, 0.59, 0),
+        p(8.48, 0.59, 0),
+        p(8.48, 0.59, z),
+        p(-8.48, 0.59, z),
+      ],
+    );
+    poly(c, "#0b0b0d", [
+      p(-8.48, 0.59, z),
+      p(8.48, 0.59, z),
+      p(8.48, 0, z),
+      p(-8.48, 0, z),
+    ]);
+    for (const y of [0.59])
+      poly(c, null, [p(-8.47, y, z), p(8.47, y, z)], "#5d5d61", 1.2);
+    if (!pov) {
+      const [x, y] = p(0, 0, 2.76);
+      c.textAlign = "center";
+      c.fillStyle = "#9c9ca0";
+      c.font =
+        "500 " + clamp(w * 0.013, 9, 16) + 'px "JetBrains Mono",monospace';
+      c.fillText("S T A G E", x, y);
+    }
+    const rendered = [];
+    for (const seat of seats) {
+      const { x, y, z, r, n, id } = seat;
+      const [u, v, d] = p(x, y + 0.52, z);
+      if (d < 0.55 || (pov && r >= eye.r)) continue;
+      const cw = pov
+        ? Math.min(w * 0.59, Math.max(2, p(x, y, z)[1] - p(x, y + 1, z)[1]))
+        : Math.min(
+            p(x + 0.49, y + 0.52, z)[0] - p(x - 0.49, y + 0.52, z)[0],
+            (p(x, y + 0.19, z + 1.14)[1] - p(x, y, z)[1]) * 1.17,
+          );
+      const ch = pov
+        ? cw * 0.97
+        : Math.min(
+            cw * 1.03,
+            (p(x, y + 0.19, z + 1.14)[1] - p(x, y, z)[1]) * 0.98,
+          );
+      if (
+        cw <= 0 ||
+        ch <= 0 ||
+        u + cw < 0 ||
+        u - cw > w ||
+        v - ch > h ||
+        v + ch < 0
+      )
+        continue;
+      rendered.push({ u, v, d, cw, ch, id, r, n });
+    }
+    rendered.sort((m, n) => n.d - m.d);
+    for (const { u, v, d, cw, ch, id, r, n } of rendered) {
+      const own = id === selected;
+      const state =
+        taken.has(id) && (!own || !locked) ? 2 : own ? 1 : hover === id ? 3 : 0;
+      if (!pov) {
+        if (n === 0 || n === 9) {
+          c.textAlign = "center";
+          c.fillStyle = "#a3a3a7";
+          c.font =
+            "500 " + clamp(cw * 0.32, 9, 15) + 'px "JetBrains Mono",monospace';
+          c.fillText(
+            String.fromCharCode(65 + r),
+            u + cw * (n === 0 ? -1.07 : 1.07),
+            v + 4,
+          );
+        }
+      }
+      const dy = (state === 3 || own) && !pov ? -ch * 0.05 : 0;
+
+      c.save();
+      c.translate(u, v + dy);
+      if (!pov) c.rotate((n - 4.5) * -0.027 + angle * 0.35);
+      c.drawImage(chairs[pov ? 4 : state], -cw * 0.5, -ch * 0.5, cw, ch);
+      c.restore();
+      if (!pov && (state === 1 || state === 3) && cw >= 23) {
+        c.textAlign = "center";
+        c.fillStyle = "#111113";
+        c.font =
+          "600 " +
+          clamp(Math.min(cw * 0.34, ch * 0.34), 8, 16) +
+          'px "JetBrains Mono",monospace';
+        c.fillText(label(id), u, v + dy + ch * 0.26);
+      }
+      if (!pov) {
+        hits.push({ u, v, w: cw * 1.24, h: ch * 1.12, id });
+      }
+    }
+    if (!pov) {
+      c.fillStyle = gradient(c, 0, h * 0.88, 0, h, "#0a0a0b00", "#0a0a0b");
+      c.fillRect(0, h * 0.88, w, h * 0.12);
+    }
+  }
+  function drawMap() {
+    const [c, w, h] = size($scene);
+    c.fillStyle = "#0d0d0f";
+    c.fillRect(0, 0, w, h);
+    const gap = Math.min((h - 170) / 11, w / 15) * Math.min(zoom, 1.05);
+    const dx = Math.min((w / 14) * Math.min(zoom, 1.05), gap * 1.32);
+    const top = h * 0.52 - gap * 4.3;
+    c.textAlign = "center";
+    c.font = '13px "JetBrains Mono"';
+    c.fillStyle = "#ceced2";
+    c.fillText("S T A G E", w / 2, top - gap - 12);
+    c.beginPath();
+    c.moveTo(w / 2 - dx * 5, top - gap * 0.87);
+    c.quadraticCurveTo(
+      w / 2,
+      top - gap * 1.43,
+      w / 2 + dx * 5,
+      top - gap * 0.87,
+    );
+    c.strokeStyle = "#bebec2";
+    c.lineWidth = 3;
+    c.stroke();
+    for (const { r, x, n, id } of seats) {
+      const u = w / 2 + x * dx,
+        v = top + r * gap,
+        s = Math.min(dx * 0.86, gap * 0.8);
+      if (n === 0) {
+        c.fillStyle = "#c8c8cc";
+        c.fillText(label(id)[0], w / 2 - dx * 6.8, v + 4);
+      }
+      c.beginPath();
+      c.roundRect(u - s / 2, v - s / 2, s, s, s * 0.23);
+      c.fillStyle =
+        id === selected && (locked || !taken.has(id))
+          ? "#fafafe"
+          : taken.has(id)
+            ? "#49494d"
+            : hover === id
+              ? "#d9d9dd"
+              : "#454549";
+      c.fill();
+      c.fillStyle =
+        taken.has(id) && id !== selected
+          ? "#7e7e82"
+          : id === selected || hover === id
+            ? "#1e1e22"
+            : "#ececf0";
+      c.fillText(n + 1, u, v + 4);
+      hits.push({ id, u, v, w: dx, h: gap });
+    }
+  }
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (
+      document.hidden ||
+      document.querySelector("dialog").open ||
+      (!dirty && (paused || now - last < 1000 / 30))
+    )
+      return;
+    const dt = Math.min(70, now - last);
+    last = now;
+    if (!paused) t += dt / 1000;
+    const follow = paused ? 1 : 1 - Math.exp(-dt / 93);
+    angle += (target - angle) * follow;
+    lift += (tilt - lift) * follow;
+    zoom += (scale - zoom) * follow;
+    const to = seats[selected - 1];
+    for (const key of ["x", "y", "z"])
+      previewSeat[key] += (to[key] - previewSeat[key]) * follow;
+    previewSeat.r = to.r;
+    hits = [];
+    const screen = stage(t);
+    if (mode === "plan") drawMap();
+    else paint($scene, screen, mode === "eye" ? previewSeat : null);
+    paint(mini, screen, previewSeat, true);
+    dirty = false;
+  }
+  const resize = new ResizeObserver(() => (dirty = true));
+  resize.observe($scene);
+  resize.observe(mini);
+  document.fonts.ready.then(() => (dirty = true));
+  function reset() {
+    tilt = target = 0;
+    scale = 1;
+    dirty = true;
+  }
+  function setMode(next) {
+    if (mode !== "eye") previous = mode;
+    mode = next;
+    reset();
+    angle = lift = 0;
+    zoom = 1;
+    for (const id of ["orbit", "plan"])
+      $(id).setAttribute("aria-pressed", String(mode === id));
+    const pov = mode === "eye";
+    $("backView").hidden = !pov;
+    document.querySelector(".toggle").hidden = pov;
+    $("povInfo").hidden = !pov;
+    document.querySelector(".legend").hidden = pov;
+    $("help").hidden = mode === "plan";
+    $("help").querySelector("span").textContent = pov
+      ? "Drag to look around"
+      : "Drag to rotate";
+    $("tooltip").hidden = true;
+    $("peek").textContent = pov
+      ? "Back to seats"
+      : "View from " + label(selected);
+    if (!paused)
+      $scene.animate(
+        [
+          { opacity: 0.4, transform: "scale(1.025)" },
+          { opacity: 1, transform: "scale(1)" },
+        ],
+        { duration: 370, easing: "ease-out" },
+      );
+  }
+  const canSelect = (id) => !locked && !taken.has(id);
+  function choose(id) {
+    if (!canSelect(id)) return;
+    selected = id;
+    dirty = true;
+    change(id);
+  }
+  function step(by) {
+    if (locked) return;
+    for (let i = 1; i <= 100; i++) {
+      const id = ((((selected - 1 + i * by) % 100) + 100) % 100) + 1;
+      if (id !== selected && canSelect(id)) {
+        choose(id);
+        break;
+      }
+    }
+  }
+  function wide() {
+    const full = document.body.classList.toggle("wide");
+    $("expand").title = full ? "Exit expanded view" : "Expand venue";
+    $("expand").setAttribute("aria-label", $("expand").title);
+    $("expand").innerHTML = full ? minIcon : maxIcon;
+  }
+  const icon = (d) =>
+    '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none"><path d="' +
+    d +
+    '"/></svg>';
+  const maxIcon = $("expand").innerHTML,
+    minIcon = icon("M3 9h6V3M15 3v6h6M3 15h6v6M15 21v-6h6");
+  const pause = $("motion").innerHTML;
+  function motion() {
+    $("motion").title = paused ? "Play animation" : "Pause animation";
+    $("motion").setAttribute("aria-label", $("motion").title);
+    $("motion").innerHTML = paused ? icon("M6 4L20 12 6 20Z") : pause;
+    document.body.classList.toggle("paused", paused);
+    dirty = true;
+  }
+  motion();
+  $("motion").onclick = () => {
+    paused = !paused;
+    motion();
+  };
+  reduced.onchange = () => {
+    paused = reduced.matches;
+    motion();
+  };
+  $("expand").onclick = wide;
+  $("backView").onclick = () => setMode(previous);
+  $("prev").onclick = () => step(-1);
+  $("next").onclick = () => step(1);
+  $("preview").onclick = () => {
+    setMode(mode === "eye" ? previous : "eye");
+    $("venue").scrollIntoView({
+      behavior: reduced.matches ? "instant" : "smooth",
+      block: "start",
+    });
+  };
+  $("orbit").onclick = () => setMode("orbit");
+  $("plan").onclick = () => setMode("plan");
+  $("reset").onclick = reset;
+  function adjust(direction) {
+    scale = clamp(
+      scale + direction * 0.12,
+      0.76,
+      mode === "eye" ? 2 : mode === "plan" ? 1.05 : 1.36,
+    );
+    dirty = true;
+  }
+  $("in").onclick = () => adjust(1);
+  $("out").onclick = () => adjust(-1);
+  function hit(e) {
+    const rect = $scene.getBoundingClientRect();
+    const { clientX: x, clientY: y } = e;
+    return hits.findLast(
+      (a) =>
+        Math.abs(x - rect.left - a.u) < a.w * 0.5 &&
+        Math.abs(y - rect.top - a.v) < a.h * 0.53,
+    );
+  }
+  $scene.onpointerdown = (e) => {
+    if (!e.isPrimary) return;
+    $scene.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, y: e.clientY, a: target, b: tilt, id: hit(e)?.id };
+    $("tooltip").hidden = true;
+  };
+  $scene.onpointermove = (e) => {
+    if (!e.isPrimary) return;
+    if (drag) {
+      const dx = e.clientX - drag.x,
+        dy = e.clientY - drag.y;
+      if (Math.hypot(dx, dy) > 5) drag.moved = true;
+      if (mode !== "plan" && drag.moved) {
+        const pov = mode === "eye",
+          max = pov ? 0.9 : 0.43;
+        target = clamp(
+          drag.a + (dx / $scene.clientWidth) * (pov ? 2 : 1.3),
+          -max,
+          max,
+        );
+        tilt = clamp(
+          drag.b + (dy / $scene.clientHeight) * (pov ? 1 : -1),
+          pov ? -0.36 : -0.3,
+          pov ? 0.38 : 0.34,
+        );
+        dirty = true;
+      }
+      return;
+    }
+    const h = hit(e);
+    hover = h?.id;
+    dirty = true;
+    $scene.style.cursor =
+      hover && canSelect(hover)
+        ? "pointer"
+        : mode === "plan"
+          ? "default"
+          : "grab";
+    const tip = $("tooltip");
+    tip.hidden = !h;
+    if (h) {
+      tip.textContent =
+        label(h.id) + (taken.has(h.id) && selected !== h.id ? " · Taken" : "");
+      tip.style.left = h.u + "px";
+      tip.style.top = h.v - h.h * 0.56 + "px";
+    }
+  };
+  $scene.onpointerup = (e) => {
+    if (!drag || !e.isPrimary) return;
+    if (!drag.moved && drag.id) {
+      if (drag.id === selected) setMode("eye");
+      else choose(drag.id);
+    }
+    drag = null;
+    hover = 0;
+    dirty = true;
+  };
+  $scene.onpointercancel = () => {
+    drag = null;
+  };
+  $scene.onpointerleave = () => {
+    hover = 0;
+    $("tooltip").hidden = true;
+    dirty = true;
+  };
+  $scene.onkeydown = (e) => {
+    const delta = { ArrowUp: -10, ArrowDown: 10, ArrowLeft: -1, ArrowRight: 1 }[
+      e.key
+    ];
+    if (delta) {
+      e.preventDefault();
+      step(delta);
+    }
+    if (e.key === "Enter") setMode(mode === "eye" ? previous : "eye");
+  };
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !document.querySelector("dialog").open) {
+      if (document.body.classList.contains("wide")) wide();
+      else if (mode === "eye") setMode(previous);
+    }
+  });
+  requestAnimationFrame(frame);
+  return (id, unavailable, fixed) => {
+    selected = id;
+    taken = new Set(unavailable);
+    locked = fixed;
+    dirty = true;
+    $("viewLabel").textContent = "Seat " + label(id);
+    $("peek").textContent =
+      mode === "eye" ? "Back to seats" : "View from " + label(id);
+    $("prev").disabled = $("next").disabled = locked || taken.size >= 99;
+  };
+}
