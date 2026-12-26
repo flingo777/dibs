@@ -1,6 +1,16 @@
 const start = Date.parse("2027-02-20T19:00:00+05:30");
 const timer = document.getElementById("clock");
+const digits = ["Days", "Hrs", "Min", "Sec"].map((label) => {
+  const part = document.createElement("span"),
+    unit = document.createElement("small");
+  unit.textContent = label;
+  const value = document.createTextNode("");
+  part.append(value, unit);
+  timer.append(part);
+  return value;
+});
 function tick() {
+  if (document.hidden) return;
   const left = Math.ceil((start - Date.now()) / 1000);
   if (left <= 0) {
     timer.textContent = left > -9000 ? "Live now" : "Show ended";
@@ -12,13 +22,12 @@ function tick() {
     Math.floor(left / 60) % 60,
     left % 60,
   ];
-  timer.innerHTML = values
-    .map(
-      (value, i) =>
-        `<span>${String(value).padStart(2, "0")}<small>${["Days", "Hrs", "Min", "Sec"][i]}</small></span>`,
-    )
-    .join("");
+  values.forEach((value, i) => {
+    const text = String(value).padStart(2, "0");
+    if (digits[i].data !== text) digits[i].data = text;
+  });
 }
+document.addEventListener("visibilitychange", tick);
 tick();
 setInterval(tick, 1000);
 const handle = document.getElementById("handle"),

@@ -213,7 +213,6 @@ main {
 .surface {
   background: #0e0e10e8;
   border: 1px solid #ceced236;
-  backdrop-filter: blur(12px);
   border-radius: 40px;
   padding: 4px;
 }
@@ -533,8 +532,10 @@ dialog[open] {
   animation: appear 0.32s var(--ease);
 }
 dialog::backdrop {
-  background: #030304b8;
-  backdrop-filter: blur(6px);
+  background: #030304d6;
+}
+body:has(dialog[open]) :is(.logo path, #air, .prop) {
+  animation-play-state: paused;
 }
 dialog h2 {
   margin-bottom: 20px;

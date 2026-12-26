@@ -78,11 +78,21 @@ export function mount(change) {
     hits = [],
     paused = reduced.matches,
     dirty = true;
+  // A single frame request handles input, idle animation and wake-up.
+  const dialog = document.querySelector("dialog");
+  let frameId = 0,
+    inView = true,
+    miniVisible = true,
+    miniDirty = true;
+  function wake() {
+    dirty = true;
+    if (!frameId && !document.hidden && inView && !dialog.open)
+      frameId = requestAnimationFrame(frame);
+  }
   let last = 0,
     t = 0,
     previewSeat = { ...seats[selected - 1] };
-  let activeUntil = 0,
-    lastStage = -Infinity;
+  let activeUntil = 0;
   const ripple = [];
   const emphasis = new Float32Array(101);
   const pop = new Float32Array(101);
@@ -116,19 +126,34 @@ export function mount(change) {
       Math.pow(0.5 + 0.5 * cos(t * 0.76 - 0.4 * r), 2);
     return (intro - 1) * 0.48 + Math.min(0.16, sway) + drift;
   }
+  // Keep the same pixel buffer while the drawer animates the venue height.
+  let resizing = false;
+  const venue = $("venue");
+  for (const type of ["transitionrun", "transitioncancel", "transitionend"]) {
+    venue.addEventListener(type, (event) => {
+      if (event.target !== venue || event.propertyName !== "height") return;
+      resizing = type === "transitionrun";
+      wake();
+    });
+  }
   function size(el) {
     const w = el.clientWidth,
       h = el.clientHeight;
-    const ratio = Math.min(2, devicePixelRatio);
-    if (
-      el.width !== Math.round(w * ratio) ||
-      el.height !== Math.round(h * ratio)
-    ) {
-      el.width = Math.round(w * ratio);
-      el.height = Math.round(h * ratio);
+    // Limit backing-store and compositor memory on Retina and 4K displays.
+    const budget = el === mini ? 105000 : 1550000;
+    const ratio = Math.min(
+      2,
+      devicePixelRatio,
+      Math.sqrt(budget / Math.max(1, w * h)),
+    );
+    const width = Math.round(w * ratio),
+      height = Math.round(h * ratio);
+    if (el !== $scene || !resizing) {
+      if (el.width !== width) el.width = width;
+      if (el.height !== height) el.height = height;
     }
-    const c = el.getContext("2d");
-    c.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const c = el.getContext("2d", { alpha: false });
+    c.setTransform(el.width / (w || 1), 0, 0, el.height / (h || 1), 0, 0);
     return [c, w, h];
   }
   function paint(el, small) {
@@ -212,7 +237,9 @@ export function mount(change) {
     c.fillText("STAGE", 0, radius * 0.24);
     c.restore();
   }
-  function drawMap(locator = false) {
+  function drawMap(locator = false, stageOnly = false) {
+    const oldWidth = $scene.width,
+      oldHeight = $scene.height;
     const [c, w, h] = size(locator ? mini : $scene);
     const scale = locator
       ? Math.min(w / 34, h / 40)
@@ -220,6 +247,21 @@ export function mount(change) {
     const x = w / 2,
       y = h * (locator ? 0.43 : 0.51);
     c.fillStyle = "#0c0d11";
+    // Preserve the seat layer between interactions. Only the centre animates.
+    // A monitor or pixel-density change can clear the buffer before resize fires.
+    if (stageOnly && oldWidth === $scene.width && oldHeight === $scene.height) {
+      const radius = scale * 5.8;
+      c.save();
+      c.beginPath();
+      c.arc(x, y, radius, 0, Math.PI * 2);
+      c.clip();
+      c.fillRect(x - radius, y - radius, 2 * radius, 2 * radius);
+      c.textBaseline = "middle";
+      drawStage(c, x, y, 4.9 * scale);
+      c.restore();
+      return;
+    }
+    if (!locator) hits.length = 0;
     c.fillRect(0, 0, w, h);
     c.textAlign = "center";
     c.textBaseline = "middle";
@@ -295,7 +337,9 @@ export function mount(change) {
     c.textBaseline = "alphabetic";
   }
   function frame(now) {
-    requestAnimationFrame(frame);
+    frameId = 0;
+    if (document.hidden || !inView || dialog.open || (paused && !dirty)) return;
+    if (!paused) frameId = requestAnimationFrame(frame);
     const moving =
       flight ||
       glide ||
@@ -307,16 +351,17 @@ export function mount(change) {
         Math.abs(zoom - scale) >
         0.002 ||
       t - arrivedAt < 1;
-    if (
-      document.hidden ||
-      document.querySelector("dialog").open ||
-      (!dirty && (paused || (!moving && now - last < 32)))
-    )
-      return;
+    // Reserve the full refresh rate for interaction. Idle lights need fewer frames.
+    if (!dirty && !moving && now - last < 48) return;
+    const stageOnly = mode === "plan" && !dirty && !moving;
     const dt = Math.min(90, now - last);
     last = now;
     if (!paused) t += dt / 1000;
     while (ripple.length && t - ripple[0].at > 0.95) ripple.shift();
+    if (stageOnly) {
+      drawMap(false, true);
+      return;
+    }
     for (const { id } of seats) {
       pop[id] = Math.max(0, pop[id] - dt / 360);
       const hot = hover === id && !taken.has(id) ? 1 : 0;
@@ -351,7 +396,10 @@ export function mount(change) {
       previewSeat.a = glide.a + wrap(to.a - glide.a) * u;
       previewSeat.radius = mix(glide.radius, to.radius, u);
       previewSeat.id = progress < 0.5 ? glide.id : to.id;
-      if (progress === 1) glide = null;
+      if (progress === 1) {
+        glide = null;
+        miniDirty = true;
+      }
     } else {
       previewSeat.a += wrap(to.a - previewSeat.a) * follow;
       previewSeat.id = to.id;
@@ -359,27 +407,45 @@ export function mount(change) {
     }
     // Rebase only outside a flight to avoid a full turn across the ±π seam.
     if (!flight && mode !== "eye") previewSeat.a = wrap(previewSeat.a);
-    hits = [];
+    hits.length = 0;
     if (
+      miniVisible &&
       !document.body.classList.contains("wide") &&
-      (dirty || paused || now - lastStage >= 80)
+      (miniDirty || glide)
     ) {
       if (mode === "eye") drawMap(true);
       else paint(mini, true);
-      lastStage = now;
+      miniDirty = false;
     }
     if (mode === "plan") drawMap();
     else paint($scene, false);
     dirty = false;
   }
-  const resize = new ResizeObserver(() => (dirty = true));
+  const resize = new ResizeObserver((entries) => {
+    if (entries.some((e) => e.target === mini)) miniDirty = true;
+    wake();
+  });
   resize.observe($scene);
   resize.observe(mini);
-  document.fonts.ready.then(() => (dirty = true));
+  const visibility = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.target === $scene) inView = entry.isIntersecting;
+      else miniVisible = entry.isIntersecting;
+    }
+    wake();
+  });
+  visibility.observe($scene);
+  visibility.observe(mini);
+  dialog.addEventListener("close", wake);
+  document.addEventListener("visibilitychange", wake);
+  document.fonts.ready.then(() => {
+    miniDirty = true;
+    wake();
+  });
   function reset() {
     tilt = target = 0;
     scale = 1;
-    dirty = true;
+    wake();
   }
   function setMode(next) {
     if (next === mode) return;
@@ -414,6 +480,7 @@ export function mount(change) {
     hover = 0;
     if (mode !== "eye") previous = mode;
     mode = next;
+    miniDirty = true;
     if (next === "plan" && !paused) {
       mapOpened = t;
       activeUntil = t + 0.56;
@@ -468,7 +535,7 @@ export function mount(change) {
   const canSelect = (id) => (locked ? picks.has(id) : !taken.has(id));
   function choose(id, toggle = false) {
     if (!canSelect(id)) return;
-    dirty = true;
+    wake();
     change(id, toggle);
   }
   function step(by) {
@@ -482,6 +549,8 @@ export function mount(change) {
   }
   function wide() {
     const full = document.body.classList.toggle("wide");
+    miniDirty = true;
+    wake();
     document.querySelector("aside").inert = full;
     document.querySelector("header").inert = full;
     $("expand").title = full ? "Exit expanded view" : "Expand venue";
@@ -508,7 +577,7 @@ export function mount(change) {
       arrivedAt = t - 2;
     }
     document.body.classList.toggle("paused", paused);
-    dirty = true;
+    wake();
   }
   motion();
   $("motion").onclick = () => {
@@ -541,7 +610,7 @@ export function mount(change) {
       0.76,
       mode === "eye" ? 2 : mode === "plan" ? 1.05 : 1.36,
     );
-    dirty = true;
+    wake();
   }
   $("in").onclick = () => adjust(1);
   $("out").onclick = () => adjust(-1);
@@ -581,7 +650,7 @@ export function mount(change) {
           pov ? -0.48 : -0.16,
           pov ? 0.38 : 0.34,
         );
-        dirty = true;
+        wake();
       }
       return;
     }
@@ -589,7 +658,7 @@ export function mount(change) {
     if (next !== hover) {
       hover = next;
       activeUntil = t + 0.4;
-      dirty = true;
+      wake();
     }
     $scene.style.cursor =
       hover && canSelect(hover)
@@ -605,7 +674,7 @@ export function mount(change) {
     }
     if (drag.moved || e.pointerType !== "mouse") hover = 0;
     drag = null;
-    dirty = true;
+    wake();
   };
   $scene.onpointercancel = () => {
     drag = null;
@@ -613,10 +682,10 @@ export function mount(change) {
   $scene.onpointerleave = () => {
     hover = 0;
     activeUntil = t + 0.4;
-    dirty = true;
+    wake();
   };
   $scene.onfocus = $scene.onblur = () => {
-    dirty = true;
+    wake();
   };
   $scene.onkeydown = (e) => {
     const delta = { ArrowUp: -10, ArrowDown: 10, ArrowLeft: -1, ArrowRight: 1 }[
@@ -638,17 +707,38 @@ export function mount(change) {
       else if (document.body.classList.contains("wide")) wide();
     }
   });
-  requestAnimationFrame(frame);
+  function changedSeats(ids, previous) {
+    if ((ids.size ?? ids.length) !== previous.size) return true;
+    for (const id of ids) if (!previous.has(id)) return true;
+    return false;
+  }
+  let initialized = false;
   return (id, unavailable, chosen, held, holds = []) => {
+    if (
+      initialized &&
+      selected === id &&
+      locked === held &&
+      !changedSeats(holds, temporary) &&
+      !changedSeats(unavailable, taken) &&
+      !changedSeats(chosen, picks)
+    )
+      return;
+    initialized = true;
     if (selected !== id && !paused) {
       const destination = seats[id - 1];
       const distance = Math.abs(wrap(destination.a - previewSeat.a));
       if (mode === "eye" && !flight && distance > 1.1) {
         // Dissolve between opposite banks instead of spinning around the stage.
         const still = document.createElement("canvas");
-        still.width = $scene.width;
-        still.height = $scene.height;
-        still.getContext("2d").drawImage($scene, 0, 0);
+        const ratio = Math.min(
+          1,
+          Math.sqrt(480000 / ($scene.width * $scene.height)),
+        );
+        still.width = Math.round($scene.width * ratio);
+        still.height = Math.round($scene.height * ratio);
+        still
+          .getContext("2d", { alpha: false })
+          .drawImage($scene, 0, 0, still.width, still.height);
         still.className = "viewStill";
         still.setAttribute("aria-hidden", "true");
         $scene.parentElement.querySelector(".viewStill")?.remove();
@@ -667,6 +757,7 @@ export function mount(change) {
         };
       }
     }
+    miniDirty = true;
     temporary = new Set(holds);
     selected = id;
     locked = held;
@@ -678,7 +769,7 @@ export function mount(change) {
         activeUntil = t + 0.4;
       }
     picks = new Set(chosen);
-    dirty = true;
+    wake();
     $("viewLabel").textContent =
       (held ? "View " : picks.has(id) ? "Remove " : "Add ") + label(id);
     $("viewLabel").disabled = held || taken.has(id);

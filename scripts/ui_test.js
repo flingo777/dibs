@@ -24,6 +24,7 @@ try {
     reducedMotion: "reduce",
   });
   const errors = [];
+  const loadedModules = new Set();
   page.on("pageerror", (e) => errors.push(e.message));
   let mine = null,
     staff = false,
@@ -110,6 +111,8 @@ try {
           (u.pathname === "/" ? "index.html" : u.pathname.slice(1)),
       );
       if (!file) return r.fulfill({ status: 404 });
+      if (file.type === "chunk")
+        for (const id of file.moduleIds) loadedModules.add(id);
       const type = {
         js: "text/javascript",
         css: "text/css",
@@ -212,6 +215,10 @@ try {
   await expect(el("#count.online")).toHaveText("97 available");
   await expect(el("#heldCount")).toHaveText("Held 1");
   await expect(el("#soldCount")).toHaveText("Sold 2");
+  const loaded = (name) =>
+    [...loadedModules].some((id) => id.includes("/node_modules/" + name + "/"));
+  expect(loaded("qrcode")).toBe(false);
+  expect(loaded("jsqr")).toBe(false);
   availabilityFailure = true;
   signal();
   await expect(el("#connection")).toBeVisible();
@@ -328,6 +335,9 @@ try {
   await expect(el("#message")).toContainText("pending");
   await expect(el("#pay")).toHaveCount(0);
   await expect(el("#qr img")).toBeVisible();
+  expect(loaded("qrcode")).toBe(true);
+  expect(loaded("jsqr")).toBe(false);
+  await expect(el("#qr img")).toHaveAttribute("src", /^blob:/);
   await expect(el("#wallet h2")).toHaveText("Booking confirmed");
   await expect(el("#qr img")).toHaveAttribute(
     "alt",
@@ -343,6 +353,13 @@ try {
       h = (canvas.height = img.naturalHeight);
     const ctx = canvas.getContext("2d");
     ctx.drawImage(img, 0, 0);
+    // Feed the actual ticket through the downsized gate camera path later.
+    navigator.mediaDevices.getUserMedia = async () => {
+      const camera = canvas.captureStream(5);
+      window.cameraTrack = camera.getVideoTracks()[0];
+      ctx.drawImage(canvas, 0, 0);
+      return camera;
+    };
     if (ctx.getImageData(2, 620, 1, 1).data[3] !== 0)
       throw Error("Missing ticket notch");
     return {
@@ -359,6 +376,7 @@ try {
   await page.selectOption("#pass", { index: 1 });
   await expect(el("#qr a.primary")).toHaveAttribute("download", /\.png$/);
   await page.click("#close");
+  await expect(el("#qr img")).toHaveCount(0);
   rows.push({
     seat: 1,
     hold_id: "hold",
@@ -431,6 +449,13 @@ try {
   await page.fill("#code", token);
   await page.click("#admit");
   await expect(el("#result")).toHaveText("Admit");
+  await page.click("#back");
+  await page.click("#scan");
+  await expect(el("#result")).toHaveText("Admit");
+  expect(loaded("jsqr")).toBe(true);
+  expect(await page.evaluate(() => window.cameraTrack.readyState)).toBe(
+    "ended",
+  );
   await page.click("#close");
   taken.splice(
     0,

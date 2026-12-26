@@ -1,5 +1,4 @@
-import QRCode from "qrcode";
-import { canvas, makeStage } from "./art.js";
+import { canvas, ticketBanner } from "./art.js";
 import { label } from "./seats.js";
 
 const calendar = [
@@ -19,17 +18,15 @@ const calendar = [
   "",
 ].join("\r\n");
 
-let banner;
-async function artwork(item) {
-  const [qr] = await Promise.all([
-    QRCode.toCanvas(item.ticket, { scale: 12, margin: 4 }),
-    document.fonts.ready,
-  ]);
-  if (!banner) {
-    const stage = makeStage()(3);
-    stage.addTitle();
-    banner = stage.screen;
-  }
+let banner, imageURL;
+export function releasePass() {
+  if (imageURL) URL.revokeObjectURL(imageURL);
+  imageURL = null;
+  if (banner) banner.width = 0;
+  banner = null;
+}
+function artwork(item, qr) {
+  banner ??= ticketBanner();
   const c = canvas(960, 1250);
   // Transparent edge cuts are part of the downloaded PNG as well as the wallet.
   c.beginPath();
@@ -55,7 +52,7 @@ async function artwork(item) {
   c.fillRect(0, 0, 960, 350);
   text("Encore", 48, 68, 42, 750, "white");
   text("Campus Fest 2027", 912, 65, 32, 500, "#d0d0d6", "right");
-  c.drawImage(banner, 366, 144, 868, 316, 0, 90, 960, 275);
+  c.drawImage(banner, 0, 90, 960, 275);
   text("The Wildcards", 48, 436, 48, 700);
   text("20 Feb 2027  ·  7 PM IST", 48, 505, 38);
   text("Open Ground, Main Campus", 48, 560, 36);
@@ -104,7 +101,24 @@ async function artwork(item) {
 export async function renderPass(item, target, bind) {
   target.innerHTML =
     '<p class="checking" role="status">Preparing your ticket…</p>';
-  const image = await artwork(item);
+  if (imageURL) URL.revokeObjectURL(imageURL);
+  imageURL = null;
+  const { default: QRCode } = await import("qrcode");
+  if (!target.isConnected) return;
+  const [qr] = await Promise.all([
+    QRCode.toCanvas(item.ticket, { scale: 12, margin: 4 }),
+    document.fonts.ready,
+  ]);
+  if (!target.isConnected) return;
+  const image = artwork(item, qr);
+  qr.width = 0;
+  // One async PNG encoding for display, download and native sharing.
+  const blob = await new Promise((resolve) => image.toBlob(resolve));
+  image.width = 0;
+  if (!blob)
+    throw Error(
+      "Your ticket could not be drawn. Reopen My tickets to try again.",
+    );
   if (!target.isConnected) return;
   const seat = label(item.seat);
   const name = "Growling-Loud-" + seat + ".png";
@@ -112,12 +126,13 @@ export async function renderPass(item, target, bind) {
  <a class="primary" download="${name}">Save ticket for offline use</a>
  <div class="passTools"><a download="Growling-Loud.ics">Add to calendar</a><button hidden id="sharePass">Share ${seat}</button></div>
  <p>Bring your college ID. Each code allows one entry.</p>`;
-  target.querySelector("img").src = target.querySelector("a.primary").href =
-    image.toDataURL();
+  target.querySelector("img").src =
+    target.querySelector("a.primary").href =
+    imageURL =
+      URL.createObjectURL(blob);
   target.querySelector("[download$='.ics']").href =
     "data:text/calendar;charset=utf-8," + encodeURIComponent(calendar);
   if (navigator.canShare && !item.checked) {
-    const blob = await new Promise((resolve) => image.toBlob(resolve));
     const files = [new File([blob], name, { type: "image/png" })];
     if (!target.isConnected || !navigator.canShare({ files })) return;
     target.querySelector("button").hidden = false;

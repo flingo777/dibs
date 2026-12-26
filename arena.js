@@ -37,6 +37,16 @@ function line(c, pts, color, width = 1) {
 }
 const paths = [-PI / 2, -0.72, 0.72, PI / 2, PI - 0.72, PI + 0.72];
 const lamp = "#d2f5ff";
+const lights = Array.from({ length: 120 }, (_, i) => {
+  const a = (i * tau) / 120;
+  return { a, clear: !paths.some((path) => Math.abs(wrap(a - path)) < 0.04) };
+});
+// One reusable scratch area for the synchronously painted scene and thumbnail.
+// No frame retains a projected point. Hit testing stores screen coordinates only.
+const points = [];
+const projectedSeats = seats.map((s) => ({ s, p: null, a: 0 }));
+const farToNear = (a, b) => b.p[3] - a.p[3];
+
 export function paintArena({
   c,
   w,
@@ -78,6 +88,7 @@ export function paintArena({
     v = cos(pitch),
     sa = sin(yaw),
     ca = cos(yaw);
+  let used = 0;
   const project = (r, a, y) => {
     const x = r * sin(a - turn),
       z = camera - r * cos(a - turn);
@@ -85,35 +96,71 @@ export function paintArena({
       down = cy - y,
       depth = d * v + down * u;
     const k = focal / Math.max(0.14, depth);
-    return [
-      w / 2 + (x * ca + z * sa) * k,
-      mid + (down * v - d * u) * k,
-      k,
-      depth,
-    ];
+    const p = (points[used++] ??= [0, 0, 0, 0]);
+    p[0] = w / 2 + (x * ca + z * sa) * k;
+    p[1] = mid + (down * v - d * u) * k;
+    p[2] = k;
+    p[3] = depth;
+    return p;
   };
-  const arc = (r, y, from = 0, to = tau, n = 96) =>
-    Array.from({ length: n + 1 }, (_, i) =>
-      project(r, from + (i * (to - from)) / n, y),
-    );
+  const steps = small ? 48 : 96;
+  const arc = (r, y, from = 0, to = tau, n = steps) => {
+    const result = [];
+    for (let i = 0; i <= n; i++)
+      result.push(project(r, from + (i * (to - from)) / n, y));
+    return result;
+  };
   const visible = (pts) => pts.every((p) => p[3] > 0.15);
-  function strip(r, y, R, Y, fill, from = 0, to = tau, steps = 96) {
-    const a = arc(r, y, from, to, steps),
-      b = arc(R, Y, from, to, steps);
-    if (visible(a) && visible(b)) poly(c, fill, [...a, ...b.reverse()]);
-    else
-      for (let i = 1; i < a.length; i++) {
-        const face = [a[i - 1], a[i], b[i], b[i - 1]];
-        if (visible(face)) poly(c, fill, face);
+  // Build one path per band, including near-plane clipping in seat view.
+  function strip(r, y, R, Y, fill, from = 0, to = tau, n = steps) {
+    let left = project(r, from, y),
+      right = project(R, from, Y);
+    c.beginPath();
+    if (q === 0) {
+      c.moveTo(left[0], left[1]);
+      for (let i = 1; i <= n; i++) {
+        const p = project(r, from + (i * (to - from)) / n, y);
+        c.lineTo(p[0], p[1]);
       }
+      for (let i = n; i >= 0; i--) {
+        const p = project(R, from + (i * (to - from)) / n, Y);
+        c.lineTo(p[0], p[1]);
+      }
+    } else {
+      for (let i = 1; i <= n; i++) {
+        const a = from + (i * (to - from)) / n;
+        const l = project(r, a, y),
+          d = project(R, a, Y);
+        if (Math.min(left[3], right[3], l[3], d[3]) > 0.15) {
+          c.moveTo(left[0], left[1]);
+          c.lineTo(l[0], l[1]);
+          c.lineTo(d[0], d[1]);
+          c.lineTo(right[0], right[1]);
+          c.closePath();
+        }
+        left = l;
+        right = d;
+      }
+    }
+    c.fillStyle = fill;
+    c.fill();
   }
   function rim(r, y, color, width = 1) {
-    const points = arc(r, y);
-    if (visible(points)) line(c, points, color, width);
-    else
-      for (let i = 1; i < points.length; i++)
-        if (points[i - 1][3] > 0.15 && points[i][3] > 0.15)
-          line(c, [points[i - 1], points[i]], color, width);
+    c.beginPath();
+    let connected = false;
+    for (let i = 0; i <= steps; i++) {
+      const p = project(r, (i * tau) / steps, y);
+      if (p[3] <= 0.15) {
+        connected = false;
+        continue;
+      }
+      if (connected) c.lineTo(p[0], p[1]);
+      else c.moveTo(p[0], p[1]);
+      connected = true;
+    }
+    c.lineWidth = width;
+    c.strokeStyle = color;
+    c.stroke();
   }
   c.fillStyle = gradient(c, 0, 0, 0, h, "#08090b", "#101217", "#08090a");
   c.fillRect(0, 0, w, h);
@@ -157,15 +204,11 @@ export function paintArena({
     strip(16.82, 0.07, 16.91, 0.07, "#98daf5bb", left, right, 18);
   }
   const lightPoints = [];
-  for (let i = 0; i < 120; i++) {
-    const a = (i * tau) / 120;
+  for (let i = 0; i < lights.length; i++) {
+    const { a, clear } = lights[i];
     const [x, Y, k, d] = project(16.78, a, 0.1);
     if (d < 0.35) continue;
-    if (
-      x >= 0 &&
-      x <= w &&
-      !paths.some((path) => Math.abs(wrap(a - path)) < 0.04)
-    ) {
+    if (x >= 0 && x <= w && clear) {
       if (i % 3 === 0 && !small) {
         const strength = 0.72 + 0.24 * cos(3 * a - t * 0.85);
         halo(c, x, Y, Math.min(65, k * 1.03) * strength, "#77caff80", 0.72);
@@ -195,19 +238,21 @@ export function paintArena({
       lightPoints.push(top);
     }
   }
+  for (const row of projectedSeats) {
+    const s = row.s;
+    row.p = project(s.radius, s.a, s.y + 0.56);
+    row.a = s.a - turn;
+  }
+  projectedSeats.sort(farToNear);
   function drawSeats(front) {
-    const sorted = seats
-      .map((s) => ({ s, p: project(s.radius, s.a, s.y + 0.56), a: s.a - turn }))
-      .filter(
-        ({ s, p, a }) =>
-          p[3] > 0.6 && cos(a) > 0 === front && (!eye || s.id !== seat.id),
-      )
-      .sort((a, b) => b.p[3] - a.p[3]);
     for (const {
       s,
-      p: [x, y, k],
+      p: [x, y, k, depth],
       a,
-    } of sorted) {
+    } of projectedSeats) {
+      const inFront = cos(a) > 0;
+      if (inFront !== front || (eye && s.id === seat.id) || depth <= 0.6)
+        continue;
       const { state, emphasis, bounce, offset, tag } = style(s);
       const width = k * (1.19 + s.radius * 0.023),
         size = width * (1 + 0.08 * emphasis + bounce * 0.09);
@@ -287,7 +332,7 @@ export function paintArena({
       const a = wrap(
         (j * PI) / 2 + (i * PI) / 2 / text.length - t * 0.24 - 0.55 - turn,
       );
-      if (Math.cos(a) < R / camera) continue;
+      if (text[i] === " " || Math.cos(a) < R / camera) continue;
       const p = project(R, turn + a, 0.89),
         right = project(R, turn + a + 0.03, 0.89),
         bottom = project(R, turn + a, 0.68);
@@ -310,13 +355,14 @@ export function paintArena({
       c.restore();
     }
   }
-  c.save();
-  c.shadowBlur = small ? 4 : 11;
-  c.shadowColor = "#75c3ff";
+  // Narrow translucent strokes avoid blurring a full-size surface per ring.
+  if (!small) {
+    rim(R, H, "#75c3ff20", 10);
+    rim(R, H, "#75c3ff40", 5);
+  }
   rim(R, H, "#d6f7ff", 2.4);
   rim(R - 0.24, H, "#7ebde4", 1.2);
   rim(3.56, H, "#9cdcff", 1.3);
-  c.restore();
   for (let i = 0; i < 64; i++) {
     const a = (i * tau) / 64;
     const [x, y, k, d] = project(4.56, a, H + 0.05);
@@ -406,7 +452,8 @@ export function paintArena({
   drum(0, -1.12, 0.49, 0.56);
   stand(0, 1.53, 1.72, true);
   c.save();
-  c.globalCompositeOperation = "screen";
+  // Normal alpha blending keeps beams on the same surface as the stage.
+  c.globalAlpha = 0.85;
   for (const [i, top] of lightPoints.entries()) {
     const a = i * 2.11 + t * 0.36 + 0.32 * sin(t * 0.61 + i);
     const b = project(2.96, a, H),

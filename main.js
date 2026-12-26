@@ -6,7 +6,7 @@ import "./style.css";
 import { mount } from "./venue.js";
 import { seats, label, bestSeats, issueStatus } from "./seats.js";
 import { dashboard } from "./dashboard.js";
-import { renderPass } from "./pass.js";
+import { renderPass, releasePass } from "./pass.js";
 import {
   createIcons,
   Ticket,
@@ -37,7 +37,6 @@ import {
 } from "lucide";
 import { createClient } from "@supabase/supabase-js";
 
-import jsQR from "jsqr";
 const icons = () =>
   createIcons({
     icons: {
@@ -107,6 +106,8 @@ let refreshDesk,
 dialog.onclose = () => {
   if (!dialog.open) {
     stop();
+    releasePass();
+    $("body").replaceChildren();
     refreshDesk = null;
     ++checkSequence;
   }
@@ -114,6 +115,7 @@ dialog.onclose = () => {
 $("close").onclick = () => dialog.close();
 function show(html) {
   stop();
+  releasePass();
   refreshDesk = null;
   if (dialog.open && !document.body.classList.contains("paused"))
     $("body").animate(
@@ -175,7 +177,9 @@ async function refresh() {
     for (const id of ["finder", "manual", "preview"]) $(id).inert = false;
   }
 
-  const previous = JSON.stringify([mine, orders, tickets, position, queued]);
+  const walletOpen = dialog.open && $("wallet");
+  const previous =
+    walletOpen && JSON.stringify([mine, orders, tickets, position, queued]);
   const wasHeld = active();
   mine = s.mine;
   offset = Date.parse(s.now) - Date.now();
@@ -1005,23 +1009,43 @@ function scan() {
   });
   bind("scan", async () => {
     stop();
+    const source = $("scan");
+    const { default: jsQR } = await import("jsqr");
+    if (!source.isConnected || !dialog.open) return;
     const video = document.querySelector("video"),
       canvas = document.createElement("canvas"),
       ctx = canvas.getContext("2d", { willReadFrequently: true });
     const camera = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "environment" },
+      video: {
+        facingMode: "environment",
+        width: { ideal: 960 },
+        height: { ideal: 720 },
+      },
     });
+    if (!dialog.open || !video.isConnected) {
+      camera.getTracks().forEach((track) => track.stop());
+      return;
+    }
     stream = camera;
-    if (!dialog.open || !video.isConnected) return stop();
     video.srcObject = camera;
     video.hidden = false;
-    await video.play();
+    await video.play().catch((e) => {
+      if (stream === camera) stop();
+      throw e;
+    });
     function read() {
       if (camera !== stream) return;
-      const w = (canvas.width = video.videoWidth),
-        h = (canvas.height = video.videoHeight);
+      // Bound jsQR's intermediate arrays even with a high-resolution phone camera.
+      const ratio = Math.min(
+        1,
+        800 / Math.max(video.videoWidth, video.videoHeight),
+      );
+      const w = Math.round(video.videoWidth * ratio),
+        h = Math.round(video.videoHeight * ratio);
       if (w && h) {
-        ctx.drawImage(video, 0, 0);
+        if (canvas.width !== w) canvas.width = w;
+        if (canvas.height !== h) canvas.height = h;
+        ctx.drawImage(video, 0, 0, w, h);
         const qr = jsQR(ctx.getImageData(0, 0, w, h).data, w, h);
         if (qr) {
           stop();
@@ -1062,12 +1086,18 @@ bind("retry", async () => {
   $("sheet").setAttribute("aria-busy", "true");
   await update();
 });
-let refreshTimer;
+// Collapse bursts of live inventory events into one request and one follow-up.
+let refreshTimer,
+  refreshPending = false;
 function queueUpdate() {
-  if (document.hidden || refreshTimer) return;
-  refreshTimer = setTimeout(() => {
+  if (document.hidden) return;
+  refreshPending = true;
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(async () => {
+    refreshPending = false;
+    if (!document.hidden) await update();
     refreshTimer = null;
-    update();
+    if (refreshPending) queueUpdate();
   }, 120);
 }
 if (db) {
@@ -1105,6 +1135,6 @@ setInterval(() => {
     !document.hidden &&
     (position || (dialog.open && refreshDesk) || !live || ++polls % 6 === 0)
   )
-    update();
+    queueUpdate();
 }, 10000);
 setInterval(tick, 1000);

@@ -37,4 +37,5 @@ At the gate, compare the ticket seat and booking details with the attendee's ID.
 - `npm test` runs the migration, fairness, inventory, refund, queue and ticket tests in PGlite.
 - `npm run test:payment` uses Deno with mocked Cashfree and Supabase responses.
 - `npm run test:ui` uses Chromium with an intercepted test origin and no live charges.
+- `node scripts/performance.js <build-directory>` benchmarks a production build with mocked inventory in Chromium at 1440 × 900 and 2× pixel density. It samples CPU, canvas pixels, JavaScript heap and drag frame timing. Private renderer and GPU process memory requires Linux access to `/proc`. Compare builds on the same machine with other workloads idle.
 - Run `node scripts/race.js` only with `EMPTY_TEST_DATABASE_URL` pointing at a fresh disposable local PostgreSQL cluster. It creates roles and tables. It runs 150 contenders per burst, using 30 connections by default. Use `RACE_CONNECTIONS=150` with sufficient PostgreSQL connection slots to test all 150 concurrently. Reported latency includes pool wait and excludes deployed network and payment services.
