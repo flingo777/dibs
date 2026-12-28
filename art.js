@@ -35,9 +35,9 @@ export function ticketBanner() {
     0,
     0,
     360,
-    "#101013",
-    "#050507",
-    "#16161a",
+    "#111e30",
+    "#07090e",
+    "#182438",
   );
   const ink = gradient(
     wave,
@@ -45,13 +45,13 @@ export function ticketBanner() {
     0,
     1280,
     0,
-    "#e2e2ea",
-    "#acacb4",
-    "#55555c",
+    "#c0e1ff",
+    "#a4d6ff",
+    "#6c8fb6",
     "#28282d",
     "#444449",
-    "#bbbbc5",
-    "#ededf5",
+    "#b6dbff",
+    "#f5f8ff",
   );
   const folds = new Float32Array(161);
   const crests = new Float32Array(161);

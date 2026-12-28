@@ -32,7 +32,7 @@ function artwork(item, qr) {
   c.beginPath();
   c.roundRect(0, 0, 960, 1250, 42);
   c.clip();
-  c.fillStyle = "#fafafc";
+  c.fillStyle = "#f5f8ff";
   c.fillRect(0, 0, 960, 1250);
   function text(
     value,
@@ -45,10 +45,10 @@ function artwork(item, qr) {
   ) {
     c.textAlign = align;
     c.fillStyle = color;
-    c.font = weight + " " + size + 'px "Inter Variable", sans-serif';
+    c.font = weight + " " + size + 'px "Instrument Sans Variable", sans-serif';
     c.fillText(value, x, y, 880);
   }
-  c.fillStyle = "#0a0a0b";
+  c.fillStyle = "#07090e";
   c.fillRect(0, 0, 960, 350);
   text("Dibs", 48, 68, 42, 750, "white");
   text("Campus Fest 2027", 912, 65, 32, 500, "#d0d0d6", "right");

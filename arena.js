@@ -47,6 +47,34 @@ const points = [];
 const projectedSeats = seats.map((s) => ({ s, p: null, a: 0 }));
 const farToNear = (a, b) => b.p[3] - a.p[3];
 
+// Rendering and pointer targets use the same projection, even during a flight.
+export function viewCamera({ w, h, angle, orbitAngle, lift, zoom, seat, q }) {
+  // Keep the stage framed as the camera descends, including the last few metres.
+  const yaw = angle * q;
+  const turn = mix(q === 0 ? angle : orbitAngle, seat.a, q);
+  const camera = 88 * ((seat.radius - 0.16) / 88) ** q;
+  const elevation = mix(
+    0.8 + lift * 0.58,
+    Math.atan2(seat.y + 0.3, seat.radius - 0.16),
+    q,
+  );
+  const cy = mix(0.6, 1.25, q) + camera * Math.tan(elevation);
+  const pitch = elevation + lift * q;
+  const f0 = Math.max(
+    4,
+    Math.min(w / 38.2, (h - (w < 550 || h < 460 ? 118 : 177)) / 26.4),
+  );
+  const closeScale = Math.min(w * 0.66, h * 1.18) / (seat.radius - 0.16);
+  const focal =
+    ((f0 * (closeScale / f0) ** q * camera) / cos(elevation)) * zoom;
+  const mid = mix(h * 0.5 + (w < 550 || h < 460 ? -6 : -15), h * 0.55, q);
+  const u = sin(pitch),
+    v = cos(pitch),
+    sa = sin(yaw),
+    ca = cos(yaw);
+  return { turn, camera, cy, f0, focal, mid, u, v, sa, ca };
+}
+
 export function paintArena({
   c,
   w,
@@ -65,29 +93,16 @@ export function paintArena({
 }) {
   if (!w || !h) return;
   const eye = q > 0.96;
-  // Keep the stage framed as the camera descends, including the last few metres.
-  const yaw = angle * q;
-  const turn = mix(q === 0 ? angle : orbitAngle, seat.a, q);
-  const camera = 88 * ((seat.radius - 0.16) / 88) ** q;
-  const elevation = mix(
-    0.71 + lift * 0.58,
-    Math.atan2(seat.y + 0.3, seat.radius - 0.16),
+  const { turn, camera, cy, f0, focal, mid, u, v, sa, ca } = viewCamera({
+    w,
+    h,
+    angle,
+    orbitAngle,
+    lift,
+    zoom,
+    seat,
     q,
-  );
-  const cy = mix(0.6, 1.25, q) + camera * Math.tan(elevation);
-  const pitch = elevation + lift * q;
-  const f0 = Math.max(
-    4,
-    Math.min(w / 36.4, (h - (w < 550 ? 116 : 184)) / 23.5),
-  );
-  const closeScale = Math.min(w * 0.74, h * 1.53) / (seat.radius - 0.16);
-  const focal =
-    ((f0 * (closeScale / f0) ** q * camera) / cos(elevation)) * zoom;
-  const mid = mix(h * 0.5 + (w < 550 ? -3 : 5), h * 0.51, q);
-  const u = sin(pitch),
-    v = cos(pitch),
-    sa = sin(yaw),
-    ca = cos(yaw);
+  });
   let used = 0;
   const project = (r, a, y) => {
     const x = r * sin(a - turn),
@@ -162,23 +177,23 @@ export function paintArena({
     c.strokeStyle = color;
     c.stroke();
   }
-  c.fillStyle = gradient(c, 0, 0, 0, h, "#08090b", "#101217", "#08090a");
+  c.fillStyle = gradient(c, 0, 0, 0, h, "#07090e", "#141e2b", "#07090e");
   c.fillRect(0, 0, w, h);
   const scale = Math.max(1, f0 * zoom);
   const center = project(0, 0, 0);
   if (!eye) halo(c, w / 2, mid, scale * 21, "#51789f36", 0.72);
   // Flat lawn with alternating mowing bands and illuminated access paths.
   const floor = arc(18.3, 0);
-  if (visible(floor)) poly(c, "#11251e", floor);
+  if (visible(floor)) poly(c, "#141e2b", floor);
   else {
-    c.fillStyle = "#11251e";
+    c.fillStyle = "#141e2b";
     c.fillRect(0, Math.min(h, Math.max(0, center[1])), w, h);
   }
   for (let j = 0; j < 5; j++) {
     const r = radius(j),
       y = 0;
-    strip(r - 1.06, y, r + 1.06, y, j % 2 ? "#1a342a" : "#152d24");
-    rim(r - 1.06, y, "#95bb9b38", Math.max(0.7, scale * 0.038));
+    strip(r - 1.06, y, r + 1.06, y, j % 2 ? "#192434" : "#162031");
+    rim(r - 1.06, y, "#a4d6ff3d", Math.max(0.7, scale * 0.038));
     for (const a of paths) {
       const half = 0.58 / r;
       strip(r - 1.06, y, r + 1.04, y, "#090e15", a - half, a + half, 3);
@@ -187,7 +202,7 @@ export function paintArena({
         for (const side of [-1, 1]) {
           const [x, Y, k, d] = project(rr, a + side * half, y + 0.02);
           if (d > 0.3)
-            disc(c, x, Y, Math.min(3, Math.max(0.6, k * 0.033)), "#ffdaa1");
+            disc(c, x, Y, Math.min(3, Math.max(0.6, k * 0.033)), "#cbe4ff");
         }
       }
     }
@@ -300,7 +315,7 @@ export function paintArena({
           );
           c.fill();
           c.fillStyle = "white";
-          c.font = "600 " + font + 'px "Inter Variable"';
+          c.font = "600 " + font + 'px "Instrument Sans Variable"';
           c.textAlign = "center";
           c.fillText(label(s.id), x, yy + font * 0.35);
         }
@@ -348,7 +363,7 @@ export function paintArena({
         0,
       );
       c.scale(0.01, 0.01);
-      c.font = '900 75px "Inter Variable",sans-serif';
+      c.font = '900 75px "Instrument Sans Variable",sans-serif';
       c.textAlign = "center";
       c.fillStyle = lamp;
       c.fillText(text[i], 0, 27, 39);
@@ -426,7 +441,7 @@ export function paintArena({
       );
     if (r > 0.5) {
       c.fillStyle = "#fff";
-      c.font = "800 " + k * 0.122 + 'px "Inter Variable"';
+      c.font = "800 " + k * 0.122 + 'px "Instrument Sans Variable"';
       c.textAlign = "center";
       c.fillText("WILDCARDS", u, v + k * 0.04);
     }

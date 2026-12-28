@@ -94,11 +94,67 @@ sheet.onfocusin = (e) => {
     toggleSheet(true);
 };
 
+export const phone = matchMedia("(max-width: 600px)");
+const back = document.getElementById("eventBack");
+const manual = document.getElementById("byNumber");
+const startPick = document.getElementById("startPick");
+const edit = document.getElementById("editPicks");
+
+// Use the same selection and checkout state for both steps. Switching views
+// never reserves, resets or releases a seat.
+export function phonePicker(open) {
+  if (!phone.matches) return;
+  document.body.classList.toggle("picking", open);
+  manual.setAttribute("aria-expanded", "false");
+  document.getElementById(open ? "plan" : "orbit").click();
+  window.scrollTo({ top: 0, behavior: "instant" });
+  (open
+    ? back
+    : startPick.offsetWidth
+      ? startPick
+      : edit.offsetWidth
+        ? edit
+        : document.getElementById("ticket")
+  ).focus({ preventScroll: true });
+}
+startPick.onclick = edit.onclick = () => phonePicker(true);
+back.onclick = () => phonePicker(false);
+manual.onclick = () => {
+  const open = manual.getAttribute("aria-expanded") !== "true";
+  manual.setAttribute("aria-expanded", String(open));
+  if (open)
+    document.getElementById("manual").scrollIntoView({ block: "nearest" });
+};
+document.addEventListener("keydown", (e) => {
+  if (
+    e.key !== "Escape" ||
+    !phone.matches ||
+    !document.body.matches(".picking:not(.wide)") ||
+    document.querySelector("dialog").open
+  )
+    return;
+  if (manual.getAttribute("aria-expanded") === "true") {
+    manual.click();
+    manual.focus();
+  } else phonePicker(false);
+});
+
 const mobile = matchMedia("(max-width: 900px)");
-mobile.onchange = () => toggleSheet(!compact.matches);
-const compact = matchMedia("(max-width: 900px) and (max-height: 829px)");
-toggleSheet(!compact.matches);
-compact.onchange = () => toggleSheet(!compact.matches);
+
+const compact = matchMedia(
+  "(max-width: 900px) and (max-height: 829px), (min-width: 550px) and (max-width: 900px) and (max-height: 950px)",
+);
+function syncLayout() {
+  if (!phone.matches) document.body.classList.remove("picking");
+  toggleSheet(phone.matches || !compact.matches);
+}
+syncLayout();
+mobile.onchange = compact.onchange = syncLayout;
+phone.onchange = () => {
+  syncLayout();
+  if (phone.matches && !document.body.classList.contains("wide"))
+    document.getElementById("orbit").click();
+};
 sheet.querySelector(".seatTitle").onclick = () => {
   if (handle.offsetWidth) toggleSheet(sheet.classList.contains("collapsed"));
 };

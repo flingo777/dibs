@@ -1,3 +1,4 @@
+import { createVenueRenderer } from "./depth.js";
 import { label } from "./seats.js";
 import { canvas, gradient } from "./art.js";
 import { seats, paintArena, wrap } from "./arena.js";
@@ -47,8 +48,8 @@ function makeChair(high, mid, shade, rim, rear = false) {
   }
   return c.canvas;
 }
-const chairs = [
-  makeChair("#51bf84", "#258555", "#12422e", "#78dca1"),
+const makeChairs = () => [
+  makeChair("#70ccb8", "#338876", "#14463f", "#a7e6d6"),
   makeChair("#caf0ff", "#86ceff", "#438dc9", "#dcf6ff"),
   makeChair("#777982", "#505159", "#2d2e34", "#90919a"),
   makeChair("#aefac8", "#70d398", "#399367", "#c7f6d7"),
@@ -58,6 +59,13 @@ const chairs = [
 const $scene = $("scene"),
   mini = $("mini");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+function pausedByUser() {
+  try {
+    return localStorage.getItem("dibs-pause") === "true";
+  } catch {
+    return false;
+  }
+}
 export function mount(change) {
   let selected = 45,
     taken = new Set(),
@@ -76,7 +84,7 @@ export function mount(change) {
     scale = 1,
     drag = null,
     hits = [],
-    paused = reduced.matches,
+    paused = reduced.matches || pausedByUser(),
     dirty = true;
   // A single frame request handles input, idle animation and wake-up.
   const dialog = document.querySelector("dialog");
@@ -89,42 +97,30 @@ export function mount(change) {
     if (!frameId && !document.hidden && inView && !dialog.open)
       frameId = requestAnimationFrame(frame);
   }
+  let drawDepth, chairs;
+  function refreshRenderer() {
+    miniDirty = true;
+    wake();
+  }
+  try {
+    drawDepth = createVenueRenderer(refreshRenderer);
+  } catch (error) {
+    console.warn("Using the canvas venue", error);
+  }
   let last = 0,
     t = 0,
     previewSeat = { ...seats[selected - 1] };
   let activeUntil = 0;
-  const ripple = [];
   const emphasis = new Float32Array(101);
   const pop = new Float32Array(101);
   let travel = 0,
     flight = null,
     glide = null,
-    orbitAngle = 0,
-    arrivedAt = 0;
+    orbitAngle = 0;
   function pulse(id) {
-    if (paused) return;
-    ripple.push({ from: seats[id - 1], at: t });
-    if (ripple.length > 4) ripple.shift();
+    if (paused || mode !== "plan") return;
+    activeUntil = t + 0.4;
     pop[id] = 1;
-  }
-  // The wave affects the upholstery, never the underlying hit rectangles.
-  function chairMotion(id, r, n) {
-    if (paused) return 0;
-    const intro = smooth(
-      (t - arrivedAt - 0.038 * r - 0.018 * Math.abs(n - 4.5)) / 0.46,
-    );
-    let sway = 0;
-    for (const { at, from } of ripple) {
-      const delay = Math.hypot(from.r - r, from.n - n) * 0.038;
-      const u = clamp((t - at - delay) / 0.46, 0, 1);
-      sway += (sin(u * Math.PI) ** 2 * 0.105) / (1 + delay * 4);
-    }
-    const phase = t * 1.4 - r * 0.57 - n * 0.28;
-    const drift =
-      0.012 *
-      Math.sin(phase) *
-      Math.pow(0.5 + 0.5 * cos(t * 0.76 - 0.4 * r), 2);
-    return (intro - 1) * 0.48 + Math.min(0.16, sway) + drift;
   }
   // Keep the same pixel buffer while the drawer animates the venue height.
   let resizing = false;
@@ -140,7 +136,7 @@ export function mount(change) {
     const w = el.clientWidth,
       h = el.clientHeight;
     // Limit backing-store and compositor memory on Retina and 4K displays.
-    const budget = el === mini ? 105000 : 1550000;
+    const budget = el === mini ? 105000 : mode === "plan" ? 1550000 : 1080000;
     const ratio = Math.min(
       2,
       devicePixelRatio,
@@ -156,9 +152,9 @@ export function mount(change) {
     c.setTransform(el.width / (w || 1), 0, 0, el.height / (h || 1), 0, 0);
     return [c, w, h];
   }
-  function paint(el, small) {
+  function paint(el, small, inTransit = false) {
     const [c, w, h] = size(el);
-    paintArena({
+    const view = {
       c,
       w,
       h,
@@ -170,9 +166,9 @@ export function mount(change) {
       seat: previewSeat,
       q: small ? 1 : travel,
       hits: small || flight ? null : hits,
-      chairs,
+      inTransit,
       small,
-      style: ({ id, r, n }) => ({
+      style: ({ id }) => ({
         state: picks.has(id)
           ? 1
           : temporary.has(id)
@@ -181,11 +177,17 @@ export function mount(change) {
               ? 2
               : 0,
         emphasis: emphasis[id],
-        bounce: paused ? 0 : sin(pop[id] * Math.PI),
-        offset: small ? 0 : chairMotion(id, r, n) + 0.08 * emphasis[id],
-        tag: hover === id || picks.has(id),
+        bounce: 0,
+        offset: small ? 0 : 0.06 * emphasis[id],
+        tag:
+          hover === id ||
+          picks.has(id) ||
+          (id === selected && $scene.matches(":focus-visible")),
       }),
-    });
+    };
+    if (drawDepth?.render(view)) return;
+    chairs ??= makeChairs();
+    paintArena({ ...view, chairs });
   }
   let mapOpened = -Infinity;
   function drawStage(c, x, y, radius) {
@@ -195,7 +197,7 @@ export function mount(change) {
     const glow = c.createRadialGradient(0, 0, 0, 0, 0, radius * 1.16);
     glow.addColorStop(0, "#14212d");
     glow.addColorStop(0.84, "#101923");
-    glow.addColorStop(1, "#0c0d1100");
+    glow.addColorStop(1, "#07090e00");
     c.fillStyle = glow;
     c.fillRect(-radius * 1.16, -radius * 1.16, radius * 2.32, radius * 2.32);
     c.lineCap = "round";
@@ -223,17 +225,16 @@ export function mount(change) {
         0.72 + 0.18 * sin(t * 3.6 + i * 1.7) + 0.1 * sin(t * 5.2 - i);
       const height = unit * (1.2 + 3.3 * cos(i * 0.34) ** 2) * beat;
       c.beginPath();
-      c.roundRect(
-        (i - 0.21) * unit,
-        -radius * 0.16 - height / 2,
-        unit * 0.42,
-        height,
-        unit * 0.21,
-      );
+      const dots = Math.ceil(height / unit);
+      for (let j = -dots; j <= dots; j++) {
+        c.moveTo(i * unit, -radius * 0.16 + j * unit * 0.55);
+        c.arc(i * unit, -radius * 0.16 + j * unit * 0.55, unit * 0.21, 0, tau);
+      }
       c.fill();
     }
     c.fillStyle = "#d6edff";
-    c.font = "600 " + clamp(radius * 0.23, 9, 16) + 'px "Inter Variable"';
+    c.font =
+      "600 " + clamp(radius * 0.23, 9, 16) + 'px "Instrument Sans Variable"';
     c.fillText("STAGE", 0, radius * 0.24);
     c.restore();
   }
@@ -246,7 +247,7 @@ export function mount(change) {
       : Math.min(w / 33, Math.max(60, h - 114) / 32) * zoom;
     const x = w / 2,
       y = h * (locator ? 0.43 : 0.51);
-    c.fillStyle = "#0c0d11";
+    c.fillStyle = "#07090e";
     // Preserve the seat layer between interactions. Only the centre animates.
     // A monitor or pixel-density change can clear the buffer before resize fires.
     if (stageOnly && oldWidth === $scene.width && oldHeight === $scene.height) {
@@ -286,8 +287,7 @@ export function mount(change) {
       const picked = picks.has(id);
       const hot = locator || !canSelect(id) ? 0 : emphasis[id];
       const reveal = smooth((elapsed - Math.floor(r / 2) * 0.052) / 0.32);
-      const bounce = locator ? 0 : sin(pop[id] * Math.PI);
-      const side = s * (0.82 + 0.18 * reveal + 0.055 * hot + 0.075 * bounce);
+      const side = s * (0.82 + 0.18 * reveal + 0.055 * hot);
       // The animation only changes the paint. The picking area stays fixed.
       if (!locator && pop[id] > 0 && picked) {
         const spread = s * (1.7 - 0.65 * pop[id]);
@@ -309,16 +309,25 @@ export function mount(change) {
         locator && id === selected
           ? "#fff"
           : picked
-            ? "#93d5ff"
+            ? "#a4d6ff"
             : temporary.has(id)
-              ? "#b46b22"
+              ? "#89561e"
               : taken.has(id)
-                ? "#45474f"
-                : "#23764d";
+                ? "#3b4557"
+                : "#205a50";
       c.beginPath();
       c.roundRect(u - side / 2, v - side / 2, side, side, side * 0.29);
       c.fill();
       if (locator) continue;
+      c.lineWidth = 0.9;
+      c.strokeStyle = picked
+        ? "#c5edff"
+        : temporary.has(id)
+          ? "#deaf57"
+          : taken.has(id)
+            ? "#76849b"
+            : "#53b69c";
+      c.stroke();
       if (hot > 0.01 || (keyboard && selected === id)) {
         c.globalAlpha = keyboard && selected === id ? 1 : hot;
         c.fillStyle = "#ffffff19";
@@ -329,7 +338,8 @@ export function mount(change) {
       }
       c.globalAlpha = 1;
       c.fillStyle = picked ? "#14222c" : "white";
-      c.font = "550 " + clamp(s * 0.43, 8, 15) + 'px "Inter Variable"';
+      c.font =
+        "550 " + clamp(s * 0.43, 8, 15) + 'px "Instrument Sans Variable"';
       c.fillText(label(id), u, v + 0.5, s * 0.94);
       hits.push({ id, u, v, w: s * 1.25, h: s * 1.25 });
     }
@@ -339,36 +349,36 @@ export function mount(change) {
   function frame(now) {
     frameId = 0;
     if (document.hidden || !inView || dialog.open || (paused && !dirty)) return;
-    if (!paused) frameId = requestAnimationFrame(frame);
+    const ambient = mode === "plan" || drawDepth?.available();
+    if (!paused && (ambient || dirty)) frameId = requestAnimationFrame(frame);
     const moving =
       flight ||
       glide ||
-      drag ||
-      ripple.length > 0 ||
-      t < activeUntil ||
+      (mode === "plan" && t < activeUntil) ||
       Math.abs(target - angle) +
         Math.abs(tilt - lift) +
         Math.abs(zoom - scale) >
-        0.002 ||
-      t - arrivedAt < 1;
+        0.002;
+    if (!paused && !ambient && moving && !frameId)
+      frameId = requestAnimationFrame(frame);
     // Reserve the full refresh rate for interaction. Idle lights need fewer frames.
     if (!dirty && !moving && now - last < 48) return;
     const stageOnly = mode === "plan" && !dirty && !moving;
     const dt = Math.min(90, now - last);
     last = now;
     if (!paused) t += dt / 1000;
-    while (ripple.length && t - ripple[0].at > 0.95) ripple.shift();
     if (stageOnly) {
       drawMap(false, true);
       return;
     }
+    if (mode !== "plan" && !dirty && !moving && drawDepth?.animate(t)) return;
     for (const { id } of seats) {
       pop[id] = Math.max(0, pop[id] - dt / 360);
       const hot = hover === id && !taken.has(id) ? 1 : 0;
       emphasis[id] = mix(
         emphasis[id],
         hot,
-        paused ? 1 : 1 - Math.exp(-dt / 78),
+        paused || mode !== "plan" ? 1 : 1 - Math.exp(-dt / 78),
       );
     }
     if (flight) {
@@ -382,7 +392,6 @@ export function mount(change) {
       if (progress >= 1) {
         if (mode === "orbit") angle = target = orbitAngle;
         flight = null;
-        arrivedAt = t - 2;
       }
     }
     const follow = paused ? 1 : 1 - Math.exp(-dt / 93);
@@ -418,7 +427,19 @@ export function mount(change) {
       miniDirty = false;
     }
     if (mode === "plan") drawMap();
-    else paint($scene, false);
+    else {
+      const inTransit = !!(
+        flight ||
+        glide ||
+        drag?.moved ||
+        (!paused &&
+          Math.abs(target - angle) +
+            Math.abs(tilt - lift) +
+            Math.abs(zoom - scale) >
+            0.002)
+      );
+      paint($scene, false, inTransit);
+    }
     dirty = false;
   }
   const resize = new ResizeObserver((entries) => {
@@ -429,8 +450,10 @@ export function mount(change) {
   resize.observe(mini);
   const visibility = new IntersectionObserver((entries) => {
     for (const entry of entries) {
-      if (entry.target === $scene) inView = entry.isIntersecting;
-      else miniVisible = entry.isIntersecting;
+      if (entry.target === $scene) {
+        inView = entry.isIntersecting;
+        venue.toggleAttribute("data-suspended", !inView);
+      } else miniVisible = entry.isIntersecting;
     }
     wake();
   });
@@ -475,11 +498,11 @@ export function mount(change) {
     } else {
       travel = to;
       flight = null;
-      if (next === "orbit") arrivedAt = t - 0.12;
     }
     hover = 0;
     if (mode !== "eye") previous = mode;
     mode = next;
+    if (mode === "plan") drawDepth?.hide();
     miniDirty = true;
     if (next === "plan" && !paused) {
       mapOpened = t;
@@ -572,9 +595,7 @@ export function mount(change) {
     if (paused) {
       mapOpened = -Infinity;
       glide = null;
-      ripple.length = 0;
       pop.fill(0);
-      arrivedAt = t - 2;
     }
     document.body.classList.toggle("paused", paused);
     wake();
@@ -582,10 +603,15 @@ export function mount(change) {
   motion();
   $("motion").onclick = () => {
     paused = !paused;
+    try {
+      localStorage.setItem("dibs-pause", String(paused));
+    } catch {
+      /* Storage may be disabled. The toggle still works in this tab. */
+    }
     motion();
   };
   reduced.onchange = () => {
-    paused = reduced.matches;
+    paused = reduced.matches || pausedByUser();
     motion();
   };
   $("expand").onclick = wide;
@@ -597,7 +623,7 @@ export function mount(change) {
     setMode(mode === "eye" ? previous : "eye");
     if (!document.body.classList.contains("wide"))
       $("venue").scrollIntoView({
-        behavior: reduced.matches ? "instant" : "smooth",
+        behavior: paused ? "instant" : "smooth",
         block: "start",
       });
   };
@@ -678,6 +704,7 @@ export function mount(change) {
   };
   $scene.onpointercancel = () => {
     drag = null;
+    wake();
   };
   $scene.onpointerleave = () => {
     hover = 0;
@@ -749,11 +776,15 @@ export function mount(change) {
         }).onfinish = () => still.remove();
         previewSeat = { ...destination };
         glide = null;
+      } else if (mode !== "eye") {
+        previewSeat = { ...destination };
+        if (miniVisible)
+          mini.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 200 });
       } else if (!flight) {
         glide = {
           ...previewSeat,
           start: t,
-          duration: mode === "eye" ? 0.42 : 0.3,
+          duration: 0.42,
         };
       }
     }

@@ -1,8 +1,9 @@
-import { toggleSheet } from "./experience.js";
+import { toggleSheet, phone, phonePicker } from "./experience.js";
 import { liveOverview } from "./organiser.js";
-import "@fontsource-variable/inter";
-import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource-variable/instrument-sans";
+import "@fontsource-variable/doto/full.css";
 import "./style.css";
+import "./phone.css";
 import { mount } from "./venue.js";
 import { seats, label, bestSeats, issueStatus } from "./seats.js";
 import { dashboard } from "./dashboard.js";
@@ -293,7 +294,7 @@ function resizeParty(delta) {
   if (n > allowance()) return;
   if (!chosen.size || size !== chosen.size) {
     setSize(n);
-    if (n <= 4) $("best").click();
+    if (n <= 4 && (!phone.matches || chosen.size)) $("best").click();
     return;
   }
   if (delta < 0) {
@@ -341,7 +342,18 @@ let selected = 45,
 // The camera focus and the checkout selection are independent.
 const chosen = new Set();
 setSize(size);
-const drawSeat = mount(focusSeat);
+const drawSeat = mount((id, toggle) => {
+  focusSeat(id, toggle);
+  if (
+    toggle &&
+    chosen.has(id) &&
+    phone.matches &&
+    !document.body.matches(".picking, .wide")
+  ) {
+    phonePicker(true);
+    $("scene").focus({ preventScroll: true });
+  }
+});
 function focusSeat(id, toggle = false) {
   if (lockedHold()) {
     if (mine.seats.includes(id)) {
@@ -392,7 +404,9 @@ function renderSeat(keepSize = false) {
               ? "All seats are held or sold. Join the list for one seat."
               : taken.length === 100
                 ? "All 100 tickets have been sold."
-                : "Pick on the map or find seats together.";
+                : phone.matches
+                  ? "Tap a seat or let us find seats together."
+                  : "Pick on the map or find seats together.";
   for (const id of chosen) {
     const chip = document.createElement("button");
     chip.dataset.seat = id;
@@ -470,6 +484,14 @@ function renderSeat(keepSize = false) {
     !!held || !!waiting() || !allowance() || taken.length === 100;
   $("best").disabled = size > maximum;
   const items = held ? mine.seats : [...chosen];
+  const canPick = !$("finder").hidden;
+  $("sheet").classList.toggle("selectable", canPick);
+  $("sheet").classList.toggle("hasPicks", !!items.length);
+  $("startPick").disabled = remaining == null;
+  $("startPick").hidden =
+    remaining != null && (!canPick || !!items.length || active());
+  $("editPicks").hidden = !canPick || (!items.length && !active());
+  $("byNumber").hidden = !canPick;
   $("summary").textContent = items.length
     ? items.length +
       (items.length === 1 ? " ticket" : " tickets") +
@@ -607,6 +629,7 @@ function auth(next, register = false, organiser = false) {
 }
 function account() {
   $("accountText").textContent = user ? "Account" : "Sign in";
+  $("account").setAttribute("aria-label", $("accountText").textContent);
 }
 bind("account", () => {
   if (!user) return auth();
@@ -863,6 +886,7 @@ function renderWallet(message = "") {
     $("chooseSeats").onclick = () => {
       dialog.close();
       toggleSheet(true);
+      phonePicker(true);
       $("scene").focus({ preventScroll: true });
     };
   if ($("leaveQueue")) bind("leaveQueue", () => queueDialog(false));
@@ -875,6 +899,7 @@ function renderWallet(message = "") {
     if ($("editHold"))
       bind("editHold", () => {
         dialog.close();
+        phonePicker(true);
         notice(
           "Add or remove seats, then update your hold. Your original seats stay held until you save.",
         );
@@ -1061,6 +1086,20 @@ function scan() {
   });
 }
 bind("desk", gate);
+function markStale() {
+  $("sheet").setAttribute("aria-busy", "false");
+  const firstFailure = $("connection").hidden;
+  $("connection").hidden = false;
+  $("connectionMessage").textContent = navigator.onLine
+    ? "Availability couldn’t refresh."
+    : "Offline. Reconnect to refresh seats.";
+  if (remaining == null) $("count").textContent = "Not updated";
+  $("count").title =
+    remaining == null ? "Unavailable" : "Last known availability";
+  $("count").classList.remove("online");
+  if (firstFailure && $("sheet").classList.contains("collapsed"))
+    toggleSheet(true);
+}
 async function update() {
   try {
     user = db && (await unwrap(db.auth.getSession())).session?.user;
@@ -1073,13 +1112,7 @@ async function update() {
             "Refresh failed. Retry to see current bookings.";
       });
   } catch {
-    $("sheet").setAttribute("aria-busy", "false");
-    const firstFailure = $("connection").hidden;
-    $("connection").hidden = false;
-    $("count").textContent = "Not updated";
-    if (firstFailure && $("sheet").classList.contains("collapsed"))
-      toggleSheet(true);
-    $("count").classList.remove("online");
+    markStale();
   }
 }
 bind("retry", async () => {
@@ -1109,11 +1142,15 @@ if (db) {
     )
     .subscribe((status) => {
       live = status === "SUBSCRIBED";
-      $("count").classList.toggle("online", live && remaining != null);
+      $("count").classList.toggle(
+        "online",
+        live && remaining != null && $("connection").hidden,
+      );
       queueUpdate();
     });
   document.addEventListener("visibilitychange", queueUpdate);
   window.addEventListener("online", queueUpdate);
+  window.addEventListener("offline", markStale);
 }
 update().then(async () => {
   const bid = sessionStorage.getItem("encore-checkout");

@@ -1,0 +1,338 @@
+.phone {
+  display: none;
+}
+
+/* Phones have a single entry point. The tablet drawer and expanded venue
+   remain independent of the two steps. */
+@media (max-width: 600px) {
+  body:not(.wide) .phone {
+    display: flex;
+  }
+  body:not(.wide) main {
+    min-height: calc(100dvh - var(--header));
+    padding: 0;
+  }
+  body:not(.wide) main > #venue {
+    flex: 1 0 300px;
+    height: auto;
+    min-height: 0;
+    transition: none;
+  }
+  body:not(.wide) #handle,
+  body:not(.wide) #sheet .seatTitle:after,
+  body:not(.wide) .zoom,
+  body:not(.wide) #sheet #mini,
+  body:not(.picking) #eventBack,
+  body.picking #editPicks,
+  body.picking #startPick,
+  body.picking header,
+  body.picking .event,
+  body:not(.picking, .wide) :is(.legend, .toggle, #expand),
+  body:not(.picking) #sheet :is(#manual, #finder, #preview, #byNumber, h2),
+  body:not(.picking) #sheet.selectable #basket,
+  body:not(.picking) #startPick:not([hidden]) + #book,
+  body.picking #sheet.selectable:not(.hasPicks) + .pay,
+  body.picking #byNumber[aria-expanded="false"] + #manual {
+    display: none;
+  }
+  body:not(.wide) #sheet {
+    position: static;
+    flex: none;
+    gap: 8px;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+    padding: 14px var(--pad) 8px;
+    background: #101722;
+    box-shadow: var(--inset);
+  }
+  body:not(.wide) #sheet .seatTitle {
+    min-height: 22px;
+    cursor: default;
+  }
+  body:not(.wide) #sheet #count {
+    font-size: 14px;
+    color: #cbd7e8;
+  }
+  body:not(.wide) main .pay {
+    position: sticky;
+    flex: none;
+    border-top: 0;
+    min-height: calc(80px + env(safe-area-inset-bottom));
+    height: auto;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+    gap: 12px;
+  }
+  body:not(.wide) .pay .primary {
+    flex: 1;
+    max-width: 66%;
+    min-height: 52px;
+    font-size: 16px;
+    padding: 11px 8px;
+    margin: 0;
+    border-radius: 16px;
+  }
+  #price {
+    font-size: 29px;
+  }
+  #summary {
+    font-size: 13px;
+  }
+  body:not(.picking, .wide) .event {
+    height: auto;
+    flex: none;
+    padding-block: clamp(10px, 2.25vh, 24px) 8px;
+    background: linear-gradient(155deg, #131e30, var(--canvas) 82%);
+  }
+  body:not(.picking, .wide) .event .banner {
+    height: auto;
+    margin-bottom: 10px;
+  }
+  body:not(.picking, .wide) .event :is(.headline, p) {
+    display: block;
+  }
+  body:not(.picking, .wide) .event .meta {
+    display: flex;
+    font-size: 14px;
+  }
+  body:not(.picking, .wide) .event h1 {
+    font-size: clamp(32px, 9.7vw, 42px);
+  }
+  body:not(.picking, .wide) .event .title {
+    margin-block: 5px;
+  }
+  body:not(.picking, .wide) #air {
+    width: min(58vw, 248px);
+  }
+  body:not(.picking, .wide) #clock {
+    font-size: clamp(24px, 7.7vw, 32px);
+  }
+  body:not(.picking, .wide) #clock small {
+    font-size: 10px;
+    margin-top: 5px;
+  }
+  body:not(.picking, .wide) .controls {
+    justify-content: flex-end;
+  }
+  body:not(.picking, .wide) #help {
+    display: flex;
+    bottom: 20px;
+    white-space: nowrap;
+  }
+  #editPicks {
+    order: 1;
+    color: var(--ice);
+    padding: 0 4px;
+    min-height: 44px;
+  }
+  body:not(.picking, .wide) #sheet .seatTitle {
+    justify-content: center;
+  }
+  body:not(.picking, .wide) #sheet .seatTitle:has(#editPicks:not([hidden])) {
+    justify-content: space-between;
+  }
+  body:not(.picking, .wide) #sheet #count.online {
+    color: var(--success);
+  }
+  body:not(.picking, .wide) #sheet #basket {
+    justify-content: center;
+    text-align: center;
+  }
+
+  /* Picking keeps the map, selection and one primary action in reading order. */
+  body.picking:not(.wide) main {
+    min-height: 100dvh;
+  }
+  body.picking:not(.wide) #venue {
+    flex-basis: clamp(310px, 95vw, 420px);
+  }
+  body.picking:not(.wide) #air {
+    display: none;
+  }
+  #eventBack {
+    padding: 0;
+    gap: 5px;
+    min-height: 44px;
+    color: var(--ice);
+  }
+  body.picking:not(.wide) #venue .toggle button {
+    font-size: 13px;
+    padding-inline: 9px;
+  }
+  body.picking:not(.wide) .toggle svg {
+    display: none;
+  }
+  body.picking:not(.wide) .legend {
+    display: flex;
+    width: 100%;
+    justify-content: space-evenly;
+    font-size: clamp(11px, 3.15vw, 14px);
+    gap: 4px;
+  }
+  body.picking:not(.wide) .legend span {
+    gap: 5px;
+  }
+  body.picking:not(.wide) .legend span:before {
+    width: 9px;
+    height: 9px;
+  }
+  body.picking:not(.wide) .lower {
+    bottom: 20px;
+  }
+  body.picking:not(.wide) #sheet {
+    padding-top: 18px;
+  }
+  body.picking:not(.wide) #sheet:not(.hasPicks) {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+  body.picking:not(.wide) #sheet .seatTitle h2 {
+    font-size: 21px;
+  }
+  body.picking:not(.wide) #sheet #basket {
+    font-size: 14px;
+    max-height: none;
+    min-height: 24px;
+  }
+  body.picking:not(.wide) #sheet #basket button {
+    min-height: 40px;
+    min-width: 44px;
+  }
+  body.picking:not(.wide) #sheet:not(.hasPicks) #best {
+    color: var(--canvas);
+    background: var(--fg);
+    font-size: clamp(13px, 3.7vw, 16px);
+  }
+  body.picking:not(.wide) #sheet .finder {
+    margin-top: 4px;
+  }
+  body.picking:not(.wide) #sheet .finder button {
+    min-height: 48px;
+  }
+  body.picking:not(.wide) #sheet .stepper button {
+    width: 44px;
+  }
+  body.picking:not(.wide) #sheet :is(#byNumber, #preview) {
+    padding: 0;
+    min-height: 44px;
+    height: auto;
+    font-size: 14px;
+    gap: 5px;
+    color: var(--ice);
+    border: 0;
+    background: none;
+    border-radius: 10px;
+  }
+  body.picking:not(.wide) #sheet #preview svg:first-child {
+    display: block;
+  }
+  body.picking:not(.wide) #sheet #preview > span {
+    color: inherit;
+    font-size: inherit;
+    background: none;
+    padding: 0;
+    position: static;
+    gap: 6px;
+  }
+  body.picking:not(.wide) #sheet #preview :is(svg:last-child),
+  body.picking:not(.wide) #sheet #preview::before,
+  body.picking:not(.wide) #sheet #preview::after {
+    display: none;
+  }
+  #byNumber[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+  body.picking:not(.wide) #manual {
+    scroll-margin-bottom: calc(110px + env(safe-area-inset-bottom));
+    order: 1;
+    grid-column: 1/-1;
+    display: grid;
+    grid-template-columns: 1fr 1fr minmax(76px, 0.85fr);
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+  body.picking:not(.wide) #manual #addSeat {
+    grid-column: auto;
+    padding-inline: 5px;
+  }
+  body.picking:not(.wide) #manual select {
+    padding-right: 22px;
+  }
+  body.picking:not(.wide) #manual svg {
+    right: 5px;
+  }
+}
+@media (max-width: 360px) {
+  body.picking:not(.wide) #venue .toggle button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  body.picking:not(.wide) #sheet :is(#byNumber, #preview) {
+    font-size: 12px;
+  }
+  body.picking:not(.wide) #sheet #count {
+    font-size: 12px;
+  }
+}
+@media (max-width: 600px) and (max-height: 720px) {
+  body:not(.picking, .wide) .event {
+    padding-block: 8px;
+  }
+  body:not(.picking, .wide) .event .banner {
+    margin-bottom: 4px;
+  }
+  body:not(.picking, .wide) .event .title {
+    margin-block: 0;
+  }
+  body:not(.picking, .wide) #help {
+    bottom: 10px;
+  }
+  body:not(.picking, .wide) main > #venue {
+    flex-basis: 260px;
+  }
+}
+@media (max-width: 900px) and (max-height: 600px) {
+  body:not(.wide) {
+    --header: 52px;
+    --hero: 50px;
+  }
+  body:not(.wide) main .event .banner {
+    margin: 0;
+    height: 44px;
+  }
+  body:not(.wide) main .event :is(.headline, .banner p) {
+    display: none;
+  }
+  body:not(.wide) main .event .meta {
+    display: none;
+  }
+  body:not(.wide) main .event h1 {
+    font-size: 24px;
+  }
+  body:not(.wide) main .event {
+    padding-block: 3px;
+  }
+  body:not(.wide) main #venue {
+    min-height: 220px;
+    flex-basis: 230px;
+  }
+  body:not(.wide) main #help {
+    display: none;
+  }
+}
+@media (max-width: 600px) and (max-height: 600px) {
+  body:not(.picking, .wide) main .event .meta {
+    display: flex;
+    font-size: 13px;
+  }
+  body.picking:not(.wide) main #venue {
+    flex-basis: 270px;
+  }
+  body.picking:not(.wide) #sheet {
+    padding-block: 9px 4px;
+    gap: 4px;
+  }
+  body.picking:not(.wide) .lower {
+    bottom: 12px;
+  }
+}

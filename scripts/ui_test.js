@@ -222,10 +222,14 @@ try {
   availabilityFailure = true;
   signal();
   await expect(el("#connection")).toBeVisible();
+  await expect(el("#count")).toHaveText("97 available");
+  await expect(el("#count")).not.toHaveClass(/online/);
   availabilityFailure = false;
   await page.click("#retry");
   await expect(el("#connection")).toBeHidden();
-  await expect(el("#air .carrier")).toHaveCount(2);
+  await expect(el("#clock")).toHaveText(
+    /Days.*Hrs.*Min.*Sec|Live now|Show ended/,
+  );
   await page.click("#account");
   await page.click("#organiser");
   await page.fill("#password", "1234");
@@ -239,8 +243,32 @@ try {
   await expect(el(".event")).toContainText("Open Ground, Main Campus");
   await page.click("#close");
   await page.setViewportSize({ width: 390, height: 790 });
-  await expect(el("#handle")).toHaveAttribute("aria-expanded", "false");
   await expect(el(".event .meta:last-child")).toBeVisible();
+  await expect(el("#startPick")).toBeVisible();
+  await expect(el("#manual")).toBeHidden();
+  await expect(el("#finder")).toBeHidden();
+  await expect(el("#book")).toBeHidden();
+  await page.click("#startPick");
+  await expect(el("#plan")).toHaveAttribute("aria-pressed", "true");
+  await page.click("#less");
+  await expect(el("#party")).toHaveText("1 seat");
+  await expect(el("[data-seat]")).toHaveCount(0);
+  await page.click("#more");
+  await page.click("#best");
+  await expect(el("#price")).toHaveText("₹398");
+  await page.click("#byNumber");
+  await expect(el("#manual")).toBeVisible();
+  await page.click("#preview");
+  await expect(el("body")).toHaveClass(/wide/);
+  await page.click("#backView");
+  await page.click("#eventBack");
+  await expect(el("#book")).toBeVisible();
+  await page.click("#editPicks");
+  await expect(el("[data-seat]")).toHaveCount(2);
+  await expect(el("#manual")).toBeHidden();
+  await page.click("#eventBack");
+  await page.setViewportSize({ width: 720, height: 790 });
+  await expect(el("#handle")).toHaveAttribute("aria-expanded", "false");
   const handle = await el("#handle").boundingBox();
   await page.mouse.move(handle.x + 80, handle.y + 12);
   await page.mouse.down();
@@ -286,6 +314,15 @@ try {
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
+    if (width <= 600) {
+      await expect(el("#editPicks")).toBeVisible();
+      await expect(el("#book")).toBeInViewport();
+      await page.click("#editPicks");
+      await expect(el("#best")).toBeInViewport();
+      await expect(el("#book")).toBeInViewport();
+      await page.click("#eventBack");
+      continue;
+    }
     const legend = await el(".legend").boundingBox();
     const tools = await el(".zoom").boundingBox();
     expect(legend.x + legend.width).toBeLessThanOrEqual(tools.x + 1);
