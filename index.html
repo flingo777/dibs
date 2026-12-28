@@ -3,36 +3,53 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#09090a" />
+    <meta name="theme-color" content="#07090e" />
     <link rel="icon" href="./dibs.svg" />
     <title>Growling Loud · Dibs</title>
-    <script type="module" crossorigin src="./assets/index-DAWCO1v4.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-Dg84XMPr.css">
+    <script type="module" crossorigin src="./assets/index-aVlIJ6xO.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CQrX4rkV.css">
   </head>
   <body>
     <header>
-      <a href="./" class="logo"
+      <a href="./" class="logo" aria-current="page"
         ><svg
-          width="33"
+          width="36"
           height="34"
-          viewBox="0 0 33 34"
-          fill="none"
-          stroke="currentColor"
-          stroke-linecap="round"
-          stroke-width="3.5"
+          viewBox="0 0 36 34"
+          fill="currentColor"
+          aria-hidden="true"
         >
-          <path d="M3 14v6" />
-          <path d="M9.7 8v18" />
-          <path d="M16.4 3v28" />
-          <path d="M23.1 10v14" />
-          <path d="M29.8 14v6" /></svg
+          <circle cx="3" cy="12" r="1.87" />
+          <circle cx="3" cy="17" r="1.87" />
+          <circle cx="3" cy="22" r="1.87" />
+          <circle cx="9" cy="7" r="1.87" />
+          <circle cx="9" cy="12" r="1.87" />
+          <circle cx="9" cy="17" r="1.87" />
+          <circle cx="9" cy="22" r="1.87" />
+          <circle cx="9" cy="27" r="1.87" />
+          <circle cx="15" cy="2" r="1.87" />
+          <circle cx="15" cy="7" r="1.87" />
+          <circle cx="15" cy="12" r="1.87" />
+          <circle cx="15" cy="17" r="1.87" />
+          <circle cx="15" cy="22" r="1.87" />
+          <circle cx="15" cy="27" r="1.87" />
+          <circle cx="15" cy="32" r="1.87" />
+          <circle cx="21" cy="7" r="1.87" />
+          <circle cx="21" cy="12" r="1.87" />
+          <circle cx="21" cy="17" r="1.87" />
+          <circle cx="21" cy="22" r="1.87" />
+          <circle cx="21" cy="27" r="1.87" />
+          <circle cx="27" cy="12" r="1.87" />
+          <circle cx="27" cy="17" r="1.87" />
+          <circle cx="27" cy="22" r="1.87" />
+          <circle cx="33" cy="17" r="1.87" /></svg
         >Dibs</a
       >
       <span class="festival">Campus Fest 2027</span>
       <nav>
         <button id="desk" hidden>Organizer</button
         ><button id="ticket"><i data-lucide="ticket"></i>My tickets</button
-        ><button id="account" class="outline">
+        ><button id="account" aria-label="Sign in" class="outline">
           <i data-lucide="user-round"></i><span id="accountText">Sign in</span>
         </button>
       </nav>
@@ -47,52 +64,16 @@
           tabindex="0"
         ></canvas>
         <div id="air">
-          <svg class="carrier" viewBox="0 0 96 76" aria-hidden="true">
-            <defs>
-              <linearGradient id="shell" x2="0" y2="1">
-                <stop stop-color="#e1ecf8" />
-                <stop offset=".5" stop-color="#788598" />
-                <stop offset="1" stop-color="#292f39" />
-              </linearGradient>
-              <g id="drone">
-                <path
-                  d="M27 28L14 68M69 28L82 68"
-                  stroke="#91a5b9"
-                  stroke-width="1"
-                  fill="none"
-                />
-                <path
-                  d="M14 11v8l31 6h6l31-6v-8M30 26l-5 10h10m31-10 5 10H61"
-                  stroke="#768194"
-                  stroke-width="3"
-                  fill="none"
-                />
-                <path
-                  fill="url(#shell)"
-                  d="M5 9h18l-4 10H9zm68 0h18l-4 10H77zM24 16l12-6h24l12 6-6 12H30z"
-                />
-                <path fill="#0c1324" d="M32 19h32l-5 9H37z" />
-                <path stroke="#c4faff" stroke-width="3" d="M40 22h16" />
-                <g fill="#e2faff">
-                  <ellipse class="prop" cx="14" cy="7" rx="18" ry="1.6" />
-                  <ellipse class="prop" cx="82" cy="7" rx="18" ry="1.6" />
-                </g>
-                <circle cx="14" cy="17" r="2" fill="#ff785d" />
-                <circle cx="82" cy="17" r="2" fill="#73ffd9" />
-              </g>
-            </defs>
-            <use href="#drone" />
-          </svg>
           <div
             id="clock"
             role="timer"
             aria-label="Countdown to Growling Loud"
           ></div>
-          <svg class="carrier" viewBox="0 0 96 76" aria-hidden="true">
-            <use href="#drone" />
-          </svg>
         </div>
         <div class="controls">
+          <button class="phone" id="eventBack" aria-label="Back to event">
+            <i data-lucide="arrow-left"></i>Event
+          </button>
           <div class="toggle">
             <button id="orbit" aria-label="3D view" aria-pressed="true">
               <i data-lucide="box"></i>3D view</button
@@ -175,10 +156,12 @@
           ></button>
           <div class="seatTitle">
             <h2>Your seats<span id="pickedNames"></span></h2>
+            <button class="phone" id="editPicks" hidden>Edit seats</button>
             <span id="count" aria-live="polite">Checking seats…</span>
           </div>
           <div id="connection" role="status" hidden>
-            Availability couldn’t refresh.<button id="retry">Try again</button>
+            <span id="connectionMessage">Availability couldn’t refresh.</span>
+            <button id="retry">Try again</button>
           </div>
           <div id="basket" aria-live="polite"></div>
           <div id="notice" role="status" hidden></div>
@@ -197,6 +180,14 @@
               ><span id="findLabel">Find best seats</span>
             </button>
           </div>
+          <button
+            id="byNumber"
+            class="phone"
+            aria-controls="manual"
+            aria-expanded="false"
+          >
+            Choose by number<i data-lucide="chevron-down"></i>
+          </button>
           <div class="choices" id="manual">
             <label
               >Row<select id="row" aria-label="Row"></select
@@ -220,6 +211,9 @@
             <span aria-live="polite" id="summary">Per ticket</span
             ><strong id="price">₹199</strong>
           </div>
+          <button id="startPick" class="phone primary" disabled>
+            Choose seats<i data-lucide="arrow-right"></i>
+          </button>
           <button id="book" class="primary" disabled>
             <span id="action">Reserve seat</span
             ><i data-lucide="arrow-right"></i>
